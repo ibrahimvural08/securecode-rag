@@ -1,0 +1,177 @@
+{
+  "set": "blindtest",
+  "mode": "function",
+  "model": "llama3.1:8b",
+  "embed_model": "nomic-embed-text",
+  "date": "2026-12-07T17:50:33",
+  "expected": 14,
+  "tp": 7,
+  "fn": 7,
+  "fp": 6,
+  "recall": 0.5,
+  "precision": 0.538,
+  "files": {
+    "heartbeat.c": {
+      "expected": 1,
+      "tp": 1,
+      "fn": 0,
+      "fp": 2,
+      "found_ids": [
+        "B1"
+      ],
+      "missed": [],
+      "false_positives": [
+        "CWE-416 satır [35]: Use-After-Free",
+        "CWE-190 satır [25]: Integer Overflow in Allocation Size"
+      ]
+    },
+    "session_cache.c": {
+      "expected": 1,
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "found_ids": [
+        "B2"
+      ],
+      "missed": [],
+      "false_positives": []
+    },
+    "TemplateRenderer.java": {
+      "expected": 1,
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "found_ids": [
+        "B3"
+      ],
+      "missed": [],
+      "false_positives": []
+    },
+    "InvoiceImport.java": {
+      "expected": 1,
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "found_ids": [
+        "B4"
+      ],
+      "missed": [],
+      "false_positives": []
+    },
+    "backup_restore.py": {
+      "expected": 1,
+      "tp": 0,
+      "fn": 1,
+      "fp": 0,
+      "found_ids": [],
+      "missed": [
+        "B5 zip slip: arşivdeki ../ içeren dosya adları (satır [14, 16])"
+      ],
+      "false_positives": []
+    },
+    "webhook_preview.py": {
+      "expected": 1,
+      "tp": 0,
+      "fn": 1,
+      "fp": 0,
+      "found_ids": [],
+      "missed": [
+        "B6 SSRF: kullanıcı URL'sine sunucudan istek (satır [11, 13])"
+      ],
+      "false_positives": []
+    },
+    "auth_middleware.js": {
+      "expected": 1,
+      "tp": 1,
+      "fn": 0,
+      "fp": 1,
+      "found_ids": [
+        "B7"
+      ],
+      "missed": [],
+      "false_positives": [
+        "CWE-285 satır [17]: Missing authorization"
+      ]
+    },
+    "settings_merge.js": {
+      "expected": 1,
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "found_ids": [
+        "B8"
+      ],
+      "missed": [],
+      "false_positives": []
+    },
+    "wallet.py": {
+      "expected": 2,
+      "tp": 0,
+      "fn": 2,
+      "fp": 0,
+      "found_ids": [],
+      "missed": [
+        "B9 race condition: bakiye kontrolü ve düşüm atomik değil (satır [12, 14])",
+        "B10 negatif tutar kabul ediliyor (ters transfer) (satır [11, 12, 14])"
+      ],
+      "false_positives": []
+    },
+    "avatar_upload.php": {
+      "expected": 1,
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "found_ids": [
+        "B11"
+      ],
+      "missed": [],
+      "false_positives": []
+    },
+    "password_reset.php": {
+      "expected": 2,
+      "tp": 0,
+      "fn": 2,
+      "fp": 0,
+      "found_ids": [],
+      "missed": [
+        "B12 tahmin edilebilir sıfırlama token'ı (mt_srand(time())) (satır [6, 7])",
+        "B13 token gevşek == ile karşılaştırılıyor (type juggling) (satır [17])"
+      ],
+      "false_positives": []
+    },
+    "invoices.go": {
+      "expected": 1,
+      "tp": 0,
+      "fn": 1,
+      "fp": 0,
+      "found_ids": [],
+      "missed": [
+        "B14 IDOR: fatura sahibi kontrol edilmiyor (satır [23, 26])"
+      ],
+      "false_positives": []
+    },
+    "safe_users_api.js": {
+      "expected": 0,
+      "tp": 0,
+      "fn": 0,
+      "fp": 1,
+      "found_ids": [],
+      "missed": [],
+      "false_positives": [
+        "CWE-285 satır [12]: Missing authorization check"
+      ]
+    },
+    "safe_tlv_parser.c": {
+      "expected": 0,
+      "tp": 0,
+      "fn": 0,
+      "fp": 2,
+      "found_ids": [],
+      "missed": [],
+      "false_positives": [
+        "CWE-120 satır [19]: Buffer Copy without Checking Size of Input",
+        "CWE-125 satır [23]: Out-of-bounds Read"
+      ]
+    }
+  }
+}

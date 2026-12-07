@@ -2,7 +2,7 @@
 # SecureCode-RAG - Ubuntu / WSL tek adımlık kurulum
 # Kullanım:  bash setup.sh
 set -e
-MODEL="${CHAT_MODEL:-llama3.2:3b}"
+MODEL="${CHAT_MODEL:-llama3.1:8b}"
 
 echo "[1/5] Ollama modelleri kontrol ediliyor..."
 command -v ollama >/dev/null || { echo "Ollama yok: curl -fsSL https://ollama.com/install.sh | sh"; exit 1; }

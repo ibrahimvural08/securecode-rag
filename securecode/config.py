@@ -4,13 +4,15 @@ import os
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 QDRANT_URL = os.getenv("QDRANT_URL", "http://127.0.0.1:6333").rstrip("/")
 
-CHAT_MODEL = os.getenv("CHAT_MODEL", "llama3.2:3b")
+CHAT_MODEL = os.getenv("CHAT_MODEL", "llama3.1:8b")
 EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text")
 COLLECTION = os.getenv("COLLECTION", "security_kb")
 
 # llama3.2 Ollama'da varsayılan 2048 token bağlamla açılır; RAG için yetmez.
 NUM_CTX = int(os.getenv("NUM_CTX", "8192"))
 TOP_K = int(os.getenv("TOP_K", "6"))
+# function: her fonksiyon ayrı ve kontrol listesiyle incelenir; file: dosya tek parça (eski yöntem)
+ANALYSIS_MODE = os.getenv("ANALYSIS_MODE", "function")
 REQUEST_TIMEOUT = int(os.getenv("REQUEST_TIMEOUT", "600"))  # CPU yavaş olabilir
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

@@ -1,0 +1,43 @@
+{
+  "_comment": "Kör test seti. Bu dosyalar kurallar ve prompt ayarlanırken KULLANILMADI. Eşleşme: cwe veya alt listesindeki bir CWE ile aynı aile ve satır farkı en fazla 2.",
+  "heartbeat.c": [
+    {"id": "B1", "cwe": "CWE-125", "alt": ["CWE-126", "CWE-130", "CWE-200", "CWE-787", "CWE-20", "CWE-1284", "CWE-805"], "lines": [19, 31], "desc": "Heartbleed tipi: payload uzunluğu gerçek kayıt uzunluğuyla karşılaştırılmıyor (bellek sızıntısı)"}
+  ],
+  "session_cache.c": [
+    {"id": "B2", "cwe": "CWE-416", "alt": ["CWE-825", "CWE-415"], "lines": [35, 40, 42], "desc": "use-after-free: logout serbest bırakıyor ama listeden çıkarmıyor"}
+  ],
+  "TemplateRenderer.java": [
+    {"id": "B3", "cwe": "CWE-917", "alt": ["CWE-74", "CWE-20", "CWE-94", "CWE-502", "CWE-15", "CWE-470", "CWE-611"], "lines": [18, 34], "desc": "Log4Shell tipi: User-Agent içindeki ${jndi:...} ile JNDI lookup"}
+  ],
+  "InvoiceImport.java": [
+    {"id": "B4", "cwe": "CWE-611", "alt": ["CWE-776", "CWE-827", "CWE-91"], "lines": [9, 10, 11], "desc": "XXE: varsayılan DocumentBuilderFactory ile yüklenen XML"}
+  ],
+  "backup_restore.py": [
+    {"id": "B5", "cwe": "CWE-22", "alt": ["CWE-23", "CWE-73"], "lines": [14, 16], "desc": "zip slip: arşivdeki ../ içeren dosya adları"}
+  ],
+  "webhook_preview.py": [
+    {"id": "B6", "cwe": "CWE-918", "alt": ["CWE-20"], "lines": [11, 13], "desc": "SSRF: kullanıcı URL'sine sunucudan istek"}
+  ],
+  "auth_middleware.js": [
+    {"id": "B7", "cwe": "CWE-347", "alt": ["CWE-287", "CWE-345", "CWE-290", "CWE-863", "CWE-285", "CWE-639", "CWE-306"], "lines": [8, 12], "desc": "JWT imzası doğrulanmıyor (jwt.decode), rol token'dan alınıyor"}
+  ],
+  "settings_merge.js": [
+    {"id": "B8", "cwe": "CWE-1321", "alt": ["CWE-915", "CWE-94", "CWE-20"], "lines": [5, 8, 10, 18], "desc": "prototype pollution: __proto__ anahtarı engellenmiyor"}
+  ],
+  "wallet.py": [
+    {"id": "B9", "cwe": "CWE-367", "alt": ["CWE-362", "CWE-841", "CWE-840", "CWE-662", "CWE-820"], "lines": [12, 14], "desc": "race condition: bakiye kontrolü ve düşüm atomik değil"},
+    {"id": "B10", "cwe": "CWE-20", "alt": ["CWE-1284", "CWE-840", "CWE-191", "CWE-682", "CWE-1287"], "lines": [11, 12, 14], "desc": "negatif tutar kabul ediliyor (ters transfer)"}
+  ],
+  "avatar_upload.php": [
+    {"id": "B11", "cwe": "CWE-434", "alt": ["CWE-345", "CWE-646", "CWE-73"], "lines": [6, 10, 11], "desc": "dosya türü istemcinin Content-Type başlığından kontrol ediliyor, .php yüklenebilir"}
+  ],
+  "password_reset.php": [
+    {"id": "B12", "cwe": "CWE-330", "alt": ["CWE-338", "CWE-331", "CWE-335", "CWE-340", "CWE-640", "CWE-337"], "lines": [6, 7], "desc": "tahmin edilebilir sıfırlama token'ı (mt_srand(time()))"},
+    {"id": "B13", "cwe": "CWE-697", "alt": ["CWE-1024", "CWE-1025", "CWE-208", "CWE-287", "CWE-843"], "lines": [17], "desc": "token gevşek == ile karşılaştırılıyor (type juggling)"}
+  ],
+  "invoices.go": [
+    {"id": "B14", "cwe": "CWE-639", "alt": ["CWE-862", "CWE-863", "CWE-285", "CWE-284", "CWE-566", "CWE-932"], "lines": [23, 26], "desc": "IDOR: fatura sahibi kontrol edilmiyor"}
+  ],
+  "safe_users_api.js": [],
+  "safe_tlv_parser.c": []
+}

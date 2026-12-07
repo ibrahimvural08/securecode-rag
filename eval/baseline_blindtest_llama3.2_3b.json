@@ -1,0 +1,177 @@
+{
+  "set": "blindtest",
+  "model": "llama3.2:3b",
+  "embed_model": "nomic-embed-text",
+  "date": "2026-12-07T16:56:29",
+  "expected": 14,
+  "tp": 3,
+  "fn": 11,
+  "fp": 6,
+  "recall": 0.214,
+  "precision": 0.333,
+  "files": {
+    "heartbeat.c": {
+      "expected": 1,
+      "tp": 0,
+      "fn": 1,
+      "fp": 2,
+      "found_ids": [],
+      "missed": [
+        "B1 Heartbleed tipi: payload uzunluğu gerçek kayıt uzunluğuyla karşılaştırılmıyor (bellek sızıntısı) (satır [19, 31])"
+      ],
+      "false_positives": [
+        "CWE-415 satır [35]: Double Free",
+        "CWE-680 satır [25]: Heap Overflow"
+      ]
+    },
+    "session_cache.c": {
+      "expected": 1,
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "found_ids": [
+        "B2"
+      ],
+      "missed": [],
+      "false_positives": []
+    },
+    "TemplateRenderer.java": {
+      "expected": 1,
+      "tp": 0,
+      "fn": 1,
+      "fp": 0,
+      "found_ids": [],
+      "missed": [
+        "B3 Log4Shell tipi: User-Agent içindeki ${jndi:...} ile JNDI lookup (satır [18, 34])"
+      ],
+      "false_positives": []
+    },
+    "InvoiceImport.java": {
+      "expected": 1,
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "found_ids": [
+        "B4"
+      ],
+      "missed": [],
+      "false_positives": []
+    },
+    "backup_restore.py": {
+      "expected": 1,
+      "tp": 0,
+      "fn": 1,
+      "fp": 0,
+      "found_ids": [],
+      "missed": [
+        "B5 zip slip: arşivdeki ../ içeren dosya adları (satır [14, 16])"
+      ],
+      "false_positives": []
+    },
+    "webhook_preview.py": {
+      "expected": 1,
+      "tp": 0,
+      "fn": 1,
+      "fp": 0,
+      "found_ids": [],
+      "missed": [
+        "B6 SSRF: kullanıcı URL'sine sunucudan istek (satır [11, 13])"
+      ],
+      "false_positives": []
+    },
+    "auth_middleware.js": {
+      "expected": 1,
+      "tp": 0,
+      "fn": 1,
+      "fp": 1,
+      "found_ids": [],
+      "missed": [
+        "B7 JWT imzası doğrulanmıyor (jwt.decode), rol token'dan alınıyor (satır [8, 12])"
+      ],
+      "false_positives": [
+        "CWE-639 satır [17]: Missing Authorization"
+      ]
+    },
+    "settings_merge.js": {
+      "expected": 1,
+      "tp": 0,
+      "fn": 1,
+      "fp": 0,
+      "found_ids": [],
+      "missed": [
+        "B8 prototype pollution: __proto__ anahtarı engellenmiyor (satır [5, 8, 10, 18])"
+      ],
+      "false_positives": []
+    },
+    "wallet.py": {
+      "expected": 2,
+      "tp": 0,
+      "fn": 2,
+      "fp": 0,
+      "found_ids": [],
+      "missed": [
+        "B9 race condition: bakiye kontrolü ve düşüm atomik değil (satır [12, 14])",
+        "B10 negatif tutar kabul ediliyor (ters transfer) (satır [11, 12, 14])"
+      ],
+      "false_positives": []
+    },
+    "avatar_upload.php": {
+      "expected": 1,
+      "tp": 1,
+      "fn": 0,
+      "fp": 0,
+      "found_ids": [
+        "B11"
+      ],
+      "missed": [],
+      "false_positives": []
+    },
+    "password_reset.php": {
+      "expected": 2,
+      "tp": 0,
+      "fn": 2,
+      "fp": 0,
+      "found_ids": [],
+      "missed": [
+        "B12 tahmin edilebilir sıfırlama token'ı (mt_srand(time())) (satır [6, 7])",
+        "B13 token gevşek == ile karşılaştırılıyor (type juggling) (satır [17])"
+      ],
+      "false_positives": []
+    },
+    "invoices.go": {
+      "expected": 1,
+      "tp": 0,
+      "fn": 1,
+      "fp": 1,
+      "found_ids": [],
+      "missed": [
+        "B14 IDOR: fatura sahibi kontrol edilmiyor (satır [23, 26])"
+      ],
+      "false_positives": [
+        "CWE-89 satır [27]: Improper Neutralization of Special Elements used in an SQL Command"
+      ]
+    },
+    "safe_users_api.js": {
+      "expected": 0,
+      "tp": 0,
+      "fn": 0,
+      "fp": 1,
+      "found_ids": [],
+      "missed": [],
+      "false_positives": [
+        "CWE-639 satır [12]: Missing Authorization"
+      ]
+    },
+    "safe_tlv_parser.c": {
+      "expected": 0,
+      "tp": 0,
+      "fn": 0,
+      "fp": 1,
+      "found_ids": [],
+      "missed": [],
+      "false_positives": [
+        "CWE-787 satır [19, 23]: Buffer Copy without Checking Size of Input"
+      ]
+    }
+  }
+}

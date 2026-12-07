@@ -1,7 +1,7 @@
 # SecureCode-RAG - Windows (PowerShell) tek adımlık kurulum
 # Kullanım:  Set-ExecutionPolicy -Scope Process Bypass ; .\setup.ps1
 $ErrorActionPreference = "Stop"
-$Model = if ($env:CHAT_MODEL) { $env:CHAT_MODEL } else { "llama3.2:3b" }
+$Model = if ($env:CHAT_MODEL) { $env:CHAT_MODEL } else { "llama3.1:8b" }
 
 Write-Host "[1/5] Ollama modelleri kontrol ediliyor..."
 $have = (ollama list | Out-String)

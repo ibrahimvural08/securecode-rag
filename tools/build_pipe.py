@@ -12,7 +12,7 @@ AUTHORS = os.getenv("PIPE_AUTHORS", "Takım 20 - Furkan Arık, İbrahim Vural, M
 
 def main():
     srcs = {}
-    for name in ("config", "clients", "sinks", "fixes", "analyzer"):
+    for name in ("config", "clients", "sinks", "fixes", "units", "analyzer"):
         with open(os.path.join(ROOT, "securecode", f"{name}.py"), encoding="utf-8") as f:
             srcs[name] = f.read()
     with open(os.path.join(ROOT, "tools", "pipe_template.py"), encoding="utf-8") as f:

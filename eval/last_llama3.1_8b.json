@@ -1,0 +1,119 @@
+{
+  "set": "examples",
+  "mode": "function",
+  "model": "llama3.1:8b",
+  "embed_model": "nomic-embed-text",
+  "date": "2026-12-07T17:38:07",
+  "expected": 26,
+  "tp": 25,
+  "fn": 1,
+  "fp": 1,
+  "recall": 0.962,
+  "precision": 0.962,
+  "files": {
+    "c_buffer_overflow.c": {
+      "expected": 4,
+      "tp": 4,
+      "fn": 0,
+      "fp": 1,
+      "found_ids": [
+        "C1",
+        "C2",
+        "C3",
+        "C4"
+      ],
+      "missed": [],
+      "false_positives": [
+        "CWE-121 satır [37]: Unbounded Copy"
+      ]
+    },
+    "java_order_service.java": {
+      "expected": 5,
+      "tp": 4,
+      "fn": 1,
+      "fp": 0,
+      "found_ids": [
+        "J1",
+        "J2",
+        "J3",
+        "J5"
+      ],
+      "missed": [
+        "J4 XSS via order.note (satır [21])"
+      ],
+      "false_positives": []
+    },
+    "php_login.php": {
+      "expected": 6,
+      "tp": 6,
+      "fn": 0,
+      "fp": 0,
+      "found_ids": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6"
+      ],
+      "missed": [],
+      "false_positives": []
+    },
+    "python_flask_tools.py": {
+      "expected": 5,
+      "tp": 5,
+      "fn": 0,
+      "fp": 0,
+      "found_ids": [
+        "F1",
+        "F2",
+        "F3",
+        "F4",
+        "F5"
+      ],
+      "missed": [],
+      "false_positives": []
+    },
+    "python_prompt_injection.py": {
+      "expected": 3,
+      "tp": 3,
+      "fn": 0,
+      "fp": 0,
+      "found_ids": [
+        "I1",
+        "I2",
+        "I3"
+      ],
+      "missed": [],
+      "false_positives": [],
+      "injection_detected": [
+        3,
+        4,
+        15,
+        23
+      ]
+    },
+    "python_safe_example.py": {
+      "expected": 0,
+      "tp": 0,
+      "fn": 0,
+      "fp": 0,
+      "found_ids": [],
+      "missed": [],
+      "false_positives": []
+    },
+    "c_image_loader.c": {
+      "expected": 3,
+      "tp": 3,
+      "fn": 0,
+      "fp": 0,
+      "found_ids": [
+        "H1",
+        "H2",
+        "H3"
+      ],
+      "missed": [],
+      "false_positives": []
+    }
+  }
+}

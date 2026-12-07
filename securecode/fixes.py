@@ -57,8 +57,8 @@ FIXES = {
         "*": "Do not deserialize untrusted data with native serializers; use JSON + schema validation or a strict class allow-list.",
     },
     "mem": {
-        "c": 'if (t->len >= sizeof(name)) return;      /* bound check before copy */\n'
-             'memcpy(name, t->data, t->len);\nname[t->len] = \'\\0\';',
+        "c": 'if (len >= sizeof(dst)) return -1;   /* untrusted length checked against destination */\n'
+             'memcpy(dst, src, len);\ndst[len] = \'\\0\';',
         "cpp": 'std::string name(t->data, std::min<size_t>(t->len, MAX_NAME - 1));',
         "*": "Check the length against the destination size before copying; use bounded functions.",
     },

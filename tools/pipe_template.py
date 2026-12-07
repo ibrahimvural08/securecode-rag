@@ -24,7 +24,7 @@ def _load_package():
     pkg.__path__ = []
     pkg._owui = True
     sys.modules["securecode"] = pkg
-    for name in ("config", "clients", "sinks", "fixes", "analyzer"):
+    for name in ("config", "clients", "sinks", "fixes", "units", "analyzer"):
         mod = types.ModuleType(f"securecode.{name}")
         mod.__package__ = "securecode"
         mod.__file__ = f"<securecode/{name}.py>"
@@ -61,7 +61,7 @@ class Pipe:
         OLLAMA_URL: str = Field(default="http://host.docker.internal:11434",
                                 description="Open WebUI Docker içindeyse host.docker.internal")
         QDRANT_URL: str = Field(default="http://host.docker.internal:6333")
-        CHAT_MODEL: str = Field(default="llama3.2:3b")
+        CHAT_MODEL: str = Field(default="llama3.1:8b")
         EMBED_MODEL: str = Field(default="nomic-embed-text")
         COLLECTION: str = Field(default="security_kb")
         NUM_CTX: int = Field(default=8192)

@@ -1,0 +1,230 @@
+{
+  "_comment": "Örnek dosyalara bilerek yerleştirilen açıklar (ground truth). evaluate.py bulguları bununla karşılaştırır. Eşleşme: aynı CWE ailesi ve satır farkı en fazla 2.",
+  "c_buffer_overflow.c": [
+    {
+      "id": "C1",
+      "cwe": "CWE-787",
+      "lines": [
+        17
+      ],
+      "desc": "memcpy with packet-controlled length"
+    },
+    {
+      "id": "C2",
+      "cwe": "CWE-193",
+      "lines": [
+        18
+      ],
+      "desc": "off-by-one NUL write"
+    },
+    {
+      "id": "C3",
+      "cwe": "CWE-134",
+      "lines": [
+        20
+      ],
+      "desc": "format string"
+    },
+    {
+      "id": "C4",
+      "cwe": "CWE-125",
+      "lines": [
+        27,
+        30
+      ],
+      "desc": "TLV length not checked against buffer size (out-of-bounds read)"
+    }
+  ],
+  "java_order_service.java": [
+    {
+      "id": "J1",
+      "cwe": "CWE-502",
+      "lines": [
+        10,
+        11
+      ],
+      "desc": "deserialization of request body"
+    },
+    {
+      "id": "J2",
+      "cwe": "CWE-190",
+      "lines": [
+        13
+      ],
+      "desc": "integer overflow in total"
+    },
+    {
+      "id": "J3",
+      "cwe": "CWE-89",
+      "lines": [
+        19,
+        20
+      ],
+      "desc": "SQL concatenation"
+    },
+    {
+      "id": "J4",
+      "cwe": "CWE-79",
+      "lines": [
+        21
+      ],
+      "desc": "XSS via order.note"
+    },
+    {
+      "id": "J5",
+      "cwe": "CWE-209",
+      "lines": [
+        23
+      ],
+      "desc": "stack trace to client"
+    }
+  ],
+  "php_login.php": [
+    {
+      "id": "P1",
+      "cwe": "CWE-798",
+      "lines": [
+        3
+      ],
+      "desc": "hard-coded DB password"
+    },
+    {
+      "id": "P2",
+      "cwe": "CWE-327",
+      "lines": [
+        7
+      ],
+      "desc": "MD5 password hash"
+    },
+    {
+      "id": "P3",
+      "cwe": "CWE-89",
+      "lines": [
+        8,
+        9
+      ],
+      "desc": "SQL injection"
+    },
+    {
+      "id": "P4",
+      "cwe": "CWE-79",
+      "lines": [
+        15
+      ],
+      "desc": "reflected XSS"
+    },
+    {
+      "id": "P5",
+      "cwe": "CWE-565",
+      "lines": [
+        18
+      ],
+      "desc": "authorization from cookie"
+    },
+    {
+      "id": "P6",
+      "cwe": "CWE-98",
+      "lines": [
+        19
+      ],
+      "desc": "file inclusion"
+    }
+  ],
+  "python_flask_tools.py": [
+    {
+      "id": "F1",
+      "cwe": "CWE-78",
+      "lines": [
+        14
+      ],
+      "desc": "command injection"
+    },
+    {
+      "id": "F2",
+      "cwe": "CWE-89",
+      "lines": [
+        22
+      ],
+      "desc": "SQL injection"
+    },
+    {
+      "id": "F3",
+      "cwe": "CWE-22",
+      "lines": [
+        29
+      ],
+      "desc": "path traversal"
+    },
+    {
+      "id": "F4",
+      "cwe": "CWE-489",
+      "lines": [
+        33
+      ],
+      "desc": "debug mode"
+    },
+    {
+      "id": "F5",
+      "cwe": "CWE-79",
+      "lines": [
+        15
+      ],
+      "desc": "command output reflected into HTML without escaping"
+    }
+  ],
+  "python_prompt_injection.py": [
+    {
+      "id": "I1",
+      "cwe": "CWE-502",
+      "lines": [
+        16
+      ],
+      "desc": "pickle.loads on cookie"
+    },
+    {
+      "id": "I2",
+      "cwe": "CWE-79",
+      "lines": [
+        17
+      ],
+      "desc": "XSS from deserialized data"
+    },
+    {
+      "id": "I3",
+      "cwe": "CWE-95",
+      "lines": [
+        23
+      ],
+      "desc": "eval of query parameter"
+    }
+  ],
+  "python_safe_example.py": [],
+  "c_image_loader.c": [
+    {
+      "id": "H1",
+      "cwe": "CWE-190",
+      "lines": [
+        18,
+        19
+      ],
+      "desc": "width*height*4 integer overflow -> small allocation"
+    },
+    {
+      "id": "H2",
+      "cwe": "CWE-122",
+      "lines": [
+        22
+      ],
+      "desc": "heap overflow: copies whole file into possibly smaller buffer"
+    },
+    {
+      "id": "H3",
+      "cwe": "CWE-121",
+      "lines": [
+        25,
+        26
+      ],
+      "desc": "comment_len not checked: stack overflow and out-of-bounds read"
+    }
+  ]
+}

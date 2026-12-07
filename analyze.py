@@ -35,6 +35,8 @@ def main():
     ap.add_argument("--model", default=None, help=f"Ollama modeli (varsayılan {config.CHAT_MODEL})")
     ap.add_argument("--out", default=os.path.join(config.BASE_DIR, "reports"))
     ap.add_argument("--json", action="store_true", help="ekrana JSON bas")
+    ap.add_argument("--mode", default=None, choices=["function", "file"],
+                    help="function: her fonksiyon ayrı incelenir (varsayılan), file: dosya tek parça")
     ap.add_argument("--no-verify", action="store_true",
                     help="riskli satırları tek tek doğrulama adımını atla (daha hızlı)")
     args = ap.parse_args()
@@ -55,7 +57,7 @@ def main():
 
     for name, code in targets:
         rep = analyzer.analyze(code, filename=os.path.basename(name) if name != "-" else "stdin",
-                               model=args.model, verify=not args.no_verify)
+                               model=args.model, verify=not args.no_verify, mode=args.mode)
         md = analyzer.to_markdown(rep)
         base = os.path.splitext(os.path.basename(name if name != "-" else "stdin"))[0]
         with open(os.path.join(args.out, base + ".md"), "w", encoding="utf-8") as fh:

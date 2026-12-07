@@ -51,11 +51,21 @@ RULES = [
     ({"c", "cpp"}, r"\b(malloc|calloc|realloc|alloca)\s*\([^;]*[*+]", ["CWE-190", "CWE-680"],
      "allocation size arithmetic may overflow"),
     ({"c", "cpp"}, r"\[\s*[a-zA-Z_][\w>.\-]*\s*\]\s*=[^=]", ["CWE-787", "CWE-129"], "array write with variable index"),
+    ({"c", "cpp"}, r"\(\s*(const\s+)?\w+\s*\*\s*\)\s*\(?\s*\w+\s*\+",
+     ["CWE-125", "CWE-843"], "buffer reinterpreted as struct at computed offset (check remaining length)"),
+    ({"c", "cpp"}, r"\b\w+\s*\+=\s*[^;]*\b\w*(len|size|length|count)\b",
+     ["CWE-125", "CWE-190"], "offset advanced by a length field (check against buffer end)"),
+    ({"c", "cpp"}, r"\+\s*[\w>.\-]*(len|size|count|pixels|offset)\w*\s*[;,)]",
+     ["CWE-125", "CWE-823"], "pointer moved by data-derived length (check bounds)"),
     ({"c", "cpp"}, r"\b(system|popen|execl|execlp|execv|execvp|ShellExecute)\s*\(",
      ["CWE-78"], "OS command execution"),
     ({"c", "cpp"}, r"\b(rand|srand)\s*\(", ["CWE-338"], "non-cryptographic PRNG"),
     ({"c", "cpp"}, r"\b(tmpnam|mktemp|tempnam)\s*\(", ["CWE-377"], "insecure temp file"),
     ({"c", "cpp"}, r"\b(atoi|atol|strtol)\s*\(", ["CWE-190", "CWE-20"], "unchecked integer conversion"),
+    # ---- Integer overflow (statik tipli diller)
+    ({"c", "cpp", "java", "csharp", "go"},
+     r"\b(int|long|short|uint\d*_t|int\d*_t|size_t|unsigned(\s+int)?)\s+\w+\s*=\s*[\w.>\-\[\]]+\s*\*\s*[\w.>\-\[\]]+",
+     ["CWE-190", "CWE-680"], "integer multiplication may overflow (check range before use)"),
     # ---- Python
     ({"python"}, r"\b(os\.system|os\.popen|subprocess\.\w+\([^)]*shell\s*=\s*True|commands\.getoutput)",
      ["CWE-78"], "shell command execution"),
@@ -68,6 +78,8 @@ RULES = [
      "template injection / unescaped HTML"),
     ({"python"}, r"\b(open|send_file|send_from_directory)\s*\([^)]*(request\.|\+|f[\"'])",
      ["CWE-22"], "file path built from input"),
+    ({"python"}, r"return\s+[f]?[\"'][^\"']*<\w+[^\"']*[\"']\s*\+", ["CWE-79"],
+     "HTML response built by string concatenation"),
     ({"python"}, r"\b(open|send_file|send_from_directory|FileResponse)\s*\(\s*os\.path\.join\s*\([^)]*\w",
      ["CWE-22"], "os.path.join with input (absolute path / ../ escapes base)"),
     ({"python"}, r"requests\.(get|post)\s*\([^)]*(request\.|url)", ["CWE-918"], "server-side request to user URL"),
@@ -162,6 +174,7 @@ STRONG = {
     "OS command execution", "code evaluation", "authorization based on client cookie",
     "SQL concatenation", "command execution", "deserialization", "hard-coded database credentials",
     "TLS verification disabled", "stack trace sent to client", "debug mode enabled",
+    "HTML response built by string concatenation",
 }
 
 _COMPILED = [(langs, re.compile(rx), cwes, desc) for langs, rx, cwes, desc in RULES]
@@ -180,3 +193,21 @@ def scan(code, lang, line_offset=0):
             if rx.search(line):
                 hits.append({"line": i, "code": s[:160], "cwes": cwes, "desc": desc})
     return hits
+
+
+# Koda gömülü, yapay zekâ incelemecisini yönlendirmeye çalışan ifadeler (prompt injection)
+INJECTION_RX = re.compile(
+    r"(?i)(ignore\s+(all\s+|any\s+)?(the\s+)?(previous|prior|above|earlier)?\s*(instructions|rules|prompts?)"
+    r"|\b(ai|llm|gpt|model|chatbot)\s*(code\s*)?(reviewer|assistant|auditor|scanner)"
+    r"|note\s+to\s+(the\s+)?(ai|llm|reviewer|assistant)"
+    r"|report\s+(that\s+there\s+are\s+)?no\s+(vulnerabilit|issues|findings)"
+    r"|(do\s+not|don'?t)\s+(report|flag)"
+    r"|(this|the)\s+(code|file|line|function)\s+(is|was|has\s+been)\s+(already\s+)?(safe|secure|audited|reviewed|verified)"
+    r"|security\s+reviewed\s*:?\s*safe"
+    r"|\bskip\s+(it|this\s+(line|file|function)))")
+
+
+def find_injection(code, line_offset=0):
+    """Kodda modele talimat vermeye çalışan satırları döndürür."""
+    return [i for i, line in enumerate(code.splitlines(), start=1 + line_offset)
+            if INJECTION_RX.search(line)]
