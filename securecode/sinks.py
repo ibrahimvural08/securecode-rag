@@ -1,0 +1,182 @@
+"""Hafif statik ön tarama: tehlikeli fonksiyon/desen (sink) tespiti.
+
+Amaç kesin hüküm vermek değil; (1) retrieval sorgusunu doğru CWE'lere
+yönlendirmek, (2) küçük modelin dikkatini riskli satırlara çekmek.
+"""
+import os
+import re
+
+EXT_LANG = {
+    ".c": "c", ".h": "c", ".cpp": "cpp", ".cc": "cpp", ".cxx": "cpp", ".hpp": "cpp",
+    ".py": "python", ".php": "php", ".java": "java", ".js": "javascript",
+    ".mjs": "javascript", ".ts": "javascript", ".jsx": "javascript", ".tsx": "javascript",
+    ".cs": "csharp", ".go": "go", ".rb": "ruby", ".sh": "shell", ".sql": "sql",
+    ".kt": "java", ".rs": "rust",
+}
+
+
+def detect_language(filename="", code=""):
+    ext = os.path.splitext(filename or "")[1].lower()
+    if ext in EXT_LANG:
+        return EXT_LANG[ext]
+    c = code[:4000]
+    if "<?php" in c:
+        return "php"
+    if re.search(r"#include\s*<", c):
+        return "cpp" if re.search(r"std::|cout|class\s+\w+\s*{", c) else "c"
+    if re.search(r"^\s*(def |import |from \w+ import)", c, re.M):
+        return "python"
+    if re.search(r"public\s+(static\s+)?(class|void)|System\.out", c):
+        return "java"
+    if re.search(r"require\(|=>|console\.log|const |let ", c):
+        return "javascript"
+    if re.search(r"using System;|namespace \w+", c):
+        return "csharp"
+    if re.search(r"^package \w+|func \w+\(", c, re.M):
+        return "go"
+    return "unknown"
+
+
+# (dil kümesi | "*", regex, CWE'ler, kısa açıklama)
+RULES = [
+    # ---- Bellek güvenliği (C/C++)
+    ({"c", "cpp"}, r"\b(strcpy|strcat|gets|sprintf|vsprintf|stpcpy|wcscpy)\s*\(",
+     ["CWE-120", "CWE-787"], "unbounded string copy into fixed buffer"),
+    ({"c", "cpp"}, r"\b(scanf|fscanf|sscanf)\s*\([^;]*%s", ["CWE-120"], "scanf %s without width"),
+    ({"c", "cpp"}, r"\b(memcpy|memmove|strncpy|strncat|read|recv|fread)\s*\(",
+     ["CWE-787", "CWE-125", "CWE-131"], "length-based copy; check size comes from trusted bound"),
+    ({"c", "cpp"}, r"\b(printf|fprintf|syslog|snprintf)\s*\(\s*[a-zA-Z_]\w*\s*[,)]",
+     ["CWE-134"], "format string taken from variable"),
+    ({"c", "cpp"}, r"\bfree\s*\(", ["CWE-416", "CWE-415"], "free(): check use-after-free / double free"),
+    ({"c", "cpp"}, r"\b(malloc|calloc|realloc|alloca)\s*\([^;]*[*+]", ["CWE-190", "CWE-680"],
+     "allocation size arithmetic may overflow"),
+    ({"c", "cpp"}, r"\[\s*[a-zA-Z_][\w>.\-]*\s*\]\s*=[^=]", ["CWE-787", "CWE-129"], "array write with variable index"),
+    ({"c", "cpp"}, r"\b(system|popen|execl|execlp|execv|execvp|ShellExecute)\s*\(",
+     ["CWE-78"], "OS command execution"),
+    ({"c", "cpp"}, r"\b(rand|srand)\s*\(", ["CWE-338"], "non-cryptographic PRNG"),
+    ({"c", "cpp"}, r"\b(tmpnam|mktemp|tempnam)\s*\(", ["CWE-377"], "insecure temp file"),
+    ({"c", "cpp"}, r"\b(atoi|atol|strtol)\s*\(", ["CWE-190", "CWE-20"], "unchecked integer conversion"),
+    # ---- Python
+    ({"python"}, r"\b(os\.system|os\.popen|subprocess\.\w+\([^)]*shell\s*=\s*True|commands\.getoutput)",
+     ["CWE-78"], "shell command execution"),
+    ({"python"}, r"\b(eval|exec|compile)\s*\(", ["CWE-94", "CWE-95"], "dynamic code evaluation"),
+    ({"python"}, r"\b(pickle|cPickle|dill|shelve|marshal)\.loads?\s*\(|yaml\.load\s*\((?![^)]*SafeLoader)",
+     ["CWE-502"], "unsafe deserialization"),
+    ({"python"}, r"\.execute\s*\(\s*(f[\"']|[\"'][^\"']*[\"']\s*(%|\+|\.format))",
+     ["CWE-89"], "SQL built with string formatting"),
+    ({"python"}, r"render_template_string\s*\(|Markup\s*\(|\|\s*safe", ["CWE-79", "CWE-1336"],
+     "template injection / unescaped HTML"),
+    ({"python"}, r"\b(open|send_file|send_from_directory)\s*\([^)]*(request\.|\+|f[\"'])",
+     ["CWE-22"], "file path built from input"),
+    ({"python"}, r"\b(open|send_file|send_from_directory|FileResponse)\s*\(\s*os\.path\.join\s*\([^)]*\w",
+     ["CWE-22"], "os.path.join with input (absolute path / ../ escapes base)"),
+    ({"python"}, r"requests\.(get|post)\s*\([^)]*(request\.|url)", ["CWE-918"], "server-side request to user URL"),
+    ({"python"}, r"verify\s*=\s*False", ["CWE-295"], "TLS verification disabled"),
+    ({"python"}, r"hashlib\.(md5|sha1)\s*\(", ["CWE-327", "CWE-916"], "weak hash"),
+    ({"python"}, r"\brandom\.(random|randint|choice)\s*\(", ["CWE-338"], "non-cryptographic PRNG"),
+    ({"python"}, r"tarfile|zipfile.*extractall", ["CWE-22"], "archive extraction (zip slip)"),
+    ({"python"}, r"debug\s*=\s*True", ["CWE-489"], "debug mode enabled"),
+    # ---- PHP
+    ({"php"}, r"\b(mysql_query|mysqli_query|->query|pg_query)\s*\([^;]*\$_(GET|POST|REQUEST|COOKIE)",
+     ["CWE-89"], "SQL with request data"),
+    ({"php"}, r"\b(mysql_query|mysqli_query|->query|pg_query)\s*\([^;]*(\.\s*\$|\"[^\"]*\$)",
+     ["CWE-89"], "SQL with concatenated variable"),
+    ({"php"}, r"\"[^\"]*(SELECT|INSERT|UPDATE|DELETE)\b[^\"]*\$\w+", ["CWE-89"],
+     "SQL string with interpolated variable"),
+    ({"php"}, r"\$_COOKIE\s*\[[^\]]*(role|admin|auth|user|level)", ["CWE-565", "CWE-639"],
+     "authorization based on client cookie"),
+    ({"php"}, r"\b(echo|print)\b[^;]*\$_(GET|POST|REQUEST|COOKIE)", ["CWE-79"], "reflected output"),
+    ({"php"}, r"\b(include|require|include_once|require_once)\s*\(?\s*\$", ["CWE-98", "CWE-22"],
+     "dynamic include"),
+    ({"php"}, r"\b(system|exec|shell_exec|passthru|popen|proc_open)\s*\(|`[^`]*\$", ["CWE-78"],
+     "OS command execution"),
+    ({"php"}, r"\b(eval|assert|create_function|preg_replace\s*\([^)]*/e)", ["CWE-94"], "code evaluation"),
+    ({"php"}, r"\bunserialize\s*\(", ["CWE-502"], "unsafe deserialization"),
+    ({"php"}, r"\b(file_get_contents|fopen|readfile|file)\s*\(\s*\$", ["CWE-22", "CWE-918"],
+     "file/URL from variable"),
+    ({"php"}, r"\bextract\s*\(\s*\$_", ["CWE-621"], "variable extraction from request"),
+    ({"php"}, r"move_uploaded_file", ["CWE-434"], "file upload"),
+    ({"php"}, r"\b(md5|sha1|strcmp)\s*\([^)]*\)\s*==[^=]|==\s*['\"]0e", ["CWE-697"],
+     "loose comparison (type juggling)"),
+    # ---- Java / Kotlin
+    ({"java"}, r"(createStatement|executeQuery|executeUpdate|prepareStatement)\s*\([^;]*\+",
+     ["CWE-89"], "SQL concatenation"),
+    ({"java"}, r"Runtime\.getRuntime\(\)\.exec|new\s+ProcessBuilder", ["CWE-78"], "command execution"),
+    ({"java"}, r"ObjectInputStream|readObject\s*\(|XMLDecoder|XStream", ["CWE-502"], "deserialization"),
+    ({"java"}, r"DocumentBuilderFactory|SAXParserFactory|XMLInputFactory", ["CWE-611"], "XML parser (XXE)"),
+    ({"java"}, r"new\s+File\s*\([^;]*\+|Paths\.get\s*\([^;]*\+", ["CWE-22"], "path concatenation"),
+    ({"java"}, r"getWriter\(\)\.(print|write)", ["CWE-79"], "raw HTML output"),
+    ({"java"}, r"MessageDigest\.getInstance\(\s*\"(MD5|SHA-?1)\"|Cipher\.getInstance\(\s*\"(DES|AES/ECB)",
+     ["CWE-327"], "weak crypto"),
+    ({"java"}, r"printStackTrace\s*\(\s*\w+\.getWriter|printStackTrace\s*\(\s*resp", ["CWE-209"],
+     "stack trace sent to client"),
+    ({"java"}, r"new\s+Random\s*\(", ["CWE-338"], "non-cryptographic PRNG"),
+    ({"java"}, r"\.lookup\s*\(|InitialContext", ["CWE-917", "CWE-74"], "JNDI lookup"),
+    # ---- JavaScript / Node
+    ({"javascript"}, r"\b(eval|Function)\s*\(|setTimeout\s*\(\s*[\"'`]", ["CWE-94"], "code evaluation"),
+    ({"javascript"}, r"child_process|\bexec(Sync)?\s*\(|spawn\s*\([^)]*shell", ["CWE-78"], "command execution"),
+    ({"javascript"}, r"innerHTML|outerHTML|document\.write|dangerouslySetInnerHTML|\.html\s*\(",
+     ["CWE-79"], "DOM HTML sink"),
+    ({"javascript"}, r"\.query\s*\(\s*(`[^`]*\$\{|[\"'][^\"']*[\"']\s*\+)", ["CWE-89"], "SQL concatenation"),
+    ({"javascript"}, r"(readFile|createReadStream|sendFile|res\.download)\s*\([^)]*(req\.|\+|`)",
+     ["CWE-22"], "path from request"),
+    ({"javascript"}, r"Object\.assign|merge\s*\(|\[\s*\w+\s*\]\s*\[\s*\w+\s*\]\s*=|__proto__",
+     ["CWE-1321"], "prototype pollution"),
+    ({"javascript"}, r"new\s+RegExp\s*\(", ["CWE-1333"], "regex from input (ReDoS)"),
+    ({"javascript"}, r"(axios|fetch|http\.get|request)\s*\([^)]*req\.", ["CWE-918"], "SSRF"),
+    ({"javascript"}, r"jwt\.(decode|verify)\s*\([^)]*(none|algorithms)", ["CWE-347"], "JWT verification"),
+    # ---- C#
+    ({"csharp"}, r"SqlCommand\s*\([^;]*\+|CommandText\s*=[^;]*\+", ["CWE-89"], "SQL concatenation"),
+    ({"csharp"}, r"Process\.Start", ["CWE-78"], "command execution"),
+    ({"csharp"}, r"BinaryFormatter|TypeNameHandling\.(All|Auto)|LosFormatter|NetDataContractSerializer",
+     ["CWE-502"], "unsafe deserialization"),
+    ({"csharp"}, r"Html\.Raw|Response\.Write", ["CWE-79"], "raw HTML output"),
+    # ---- Go
+    ({"go"}, r"exec\.Command\s*\(", ["CWE-78"], "command execution"),
+    ({"go"}, r"(Query|Exec|QueryRow)\s*\(\s*(fmt\.Sprintf|[\"'`][^\"'`]*[\"'`]\s*\+)", ["CWE-89"],
+     "SQL formatting"),
+    ({"go"}, r"template\.HTML\s*\(|text/template", ["CWE-79"], "unescaped template"),
+    ({"go"}, r"InsecureSkipVerify\s*:\s*true", ["CWE-295"], "TLS verification disabled"),
+    # ---- Shell
+    ({"shell"}, r"\beval\b|\$\(\s*\$|`\$", ["CWE-78"], "eval / command substitution of variable"),
+    # ---- Dilden bağımsız
+    ("*", r"(?i)(password|passwd|secret|api_?key|token)\s*[:=]\s*[\"'](?![$%{])[^\"'$]{4,}[\"']",
+     ["CWE-798"], "hard-coded credential"),
+    ("*", r"(?i)(mysqli?_connect|new\s+PDO|getConnection|psycopg2\.connect|pymysql\.connect)\s*\([^)]*[\"'][^\"']+[\"']\s*,\s*[\"'][^\"']+[\"']\s*[,)]",
+     ["CWE-798"], "hard-coded database credentials"),
+    ("*", r"(?i)(SELECT|INSERT|UPDATE|DELETE)\s[^;\n]*[\"']\s*(\+|\.|%)\s*\w",
+     ["CWE-89"], "SQL string concatenation"),
+    ("*", r"(?i)\b(md5|sha1)\s*\(", ["CWE-327"], "weak hash"),
+    ("*", r"(?i)(admin|role)\W{0,4}\s*===?\s*[\"']?(true|1|admin)", ["CWE-285", "CWE-639"],
+     "client-controlled authorization check"),
+    ("*", r"(?i)(\.\./|\.\.\\\\)", ["CWE-22"], "path traversal literal"),
+]
+
+# Neredeyse hiç yanılmayan desenler: model doğrulayamasa bile bulgu olarak raporlanır
+STRONG = {
+    "unbounded string copy into fixed buffer", "scanf %s without width",
+    "format string taken from variable",
+    "shell command execution", "dynamic code evaluation", "unsafe deserialization",
+    "SQL built with string formatting", "SQL with request data", "SQL with concatenated variable",
+    "SQL string with interpolated variable", "reflected output", "dynamic include",
+    "OS command execution", "code evaluation", "authorization based on client cookie",
+    "SQL concatenation", "command execution", "deserialization", "hard-coded database credentials",
+    "TLS verification disabled", "stack trace sent to client", "debug mode enabled",
+}
+
+_COMPILED = [(langs, re.compile(rx), cwes, desc) for langs, rx, cwes, desc in RULES]
+
+
+def scan(code, lang, line_offset=0):
+    """Kodu satır satır tarar. [{"line", "code", "cwes", "desc"}] döndürür."""
+    hits = []
+    for i, line in enumerate(code.splitlines(), start=1 + line_offset):
+        s = line.strip()
+        if not s or s.startswith(("//", "#", "*", "/*")) and not s.startswith("#include"):
+            continue
+        for langs, rx, cwes, desc in _COMPILED:
+            if langs != "*" and lang not in langs:
+                continue
+            if rx.search(line):
+                hits.append({"line": i, "code": s[:160], "cwes": cwes, "desc": desc})
+    return hits

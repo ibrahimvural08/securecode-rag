@@ -1,0 +1,20 @@
+"""Ortak ayarlar. Hepsi ortam değişkeniyle değiştirilebilir."""
+import os
+
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+QDRANT_URL = os.getenv("QDRANT_URL", "http://127.0.0.1:6333").rstrip("/")
+
+CHAT_MODEL = os.getenv("CHAT_MODEL", "llama3.2:3b")
+EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text")
+COLLECTION = os.getenv("COLLECTION", "security_kb")
+
+# llama3.2 Ollama'da varsayılan 2048 token bağlamla açılır; RAG için yetmez.
+NUM_CTX = int(os.getenv("NUM_CTX", "8192"))
+TOP_K = int(os.getenv("TOP_K", "6"))
+REQUEST_TIMEOUT = int(os.getenv("REQUEST_TIMEOUT", "600"))  # CPU yavaş olabilir
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+KB_DIR = os.path.join(BASE_DIR, "kb")
+RAW_DIR = os.path.join(KB_DIR, "raw")
+CURATED_DIR = os.path.join(KB_DIR, "curated")
+EXPORT_FILE = os.path.join(BASE_DIR, "snapshot", "security_kb.jsonl.gz")
