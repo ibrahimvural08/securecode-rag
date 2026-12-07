@@ -1,14 +1,15 @@
 {
   "set": "blindtest",
+  "mode": "function",
   "model": "llama3.1:8b",
   "embed_model": "nomic-embed-text",
-  "date": "2026-12-07T16:55:42",
+  "date": "2026-12-07T18:11:18",
   "expected": 14,
-  "tp": 8,
-  "fn": 6,
-  "fp": 11,
-  "recall": 0.571,
-  "precision": 0.421,
+  "tp": 7,
+  "fn": 7,
+  "fp": 6,
+  "recall": 0.5,
+  "precision": 0.538,
   "files": {
     "heartbeat.c": {
       "expected": 1,
@@ -20,8 +21,8 @@
       ],
       "missed": [],
       "false_positives": [
-        "CWE-416 satır [35]: Use-after-free",
-        "CWE-190 satır [25]: Integer overflow in allocation size arithmetic"
+        "CWE-416 satır [35]: Use-After-Free",
+        "CWE-190 satır [25]: Integer Overflow in Allocation Size"
       ]
     },
     "session_cache.c": {
@@ -39,14 +40,12 @@
       "expected": 1,
       "tp": 1,
       "fn": 0,
-      "fp": 1,
+      "fp": 0,
       "found_ids": [
         "B3"
       ],
       "missed": [],
-      "false_positives": [
-        "CWE-74 satır [4]: JNDI Lookup"
-      ]
+      "false_positives": []
     },
     "InvoiceImport.java": {
       "expected": 1,
@@ -61,39 +60,37 @@
     },
     "backup_restore.py": {
       "expected": 1,
-      "tp": 1,
-      "fn": 0,
-      "fp": 1,
-      "found_ids": [
-        "B5"
+      "tp": 0,
+      "fn": 1,
+      "fp": 0,
+      "found_ids": [],
+      "missed": [
+        "B5 zip slip: arşivdeki ../ içeren dosya adları (satır [14, 16])"
       ],
-      "missed": [],
-      "false_positives": [
-        "CWE-250 satır [15]: Unnecessary Privileges"
-      ]
+      "false_positives": []
     },
     "webhook_preview.py": {
       "expected": 1,
-      "tp": 1,
-      "fn": 0,
+      "tp": 0,
+      "fn": 1,
       "fp": 0,
-      "found_ids": [
-        "B6"
+      "found_ids": [],
+      "missed": [
+        "B6 SSRF: kullanıcı URL'sine sunucudan istek (satır [11, 13])"
       ],
-      "missed": [],
       "false_positives": []
     },
     "auth_middleware.js": {
       "expected": 1,
-      "tp": 0,
-      "fn": 1,
+      "tp": 1,
+      "fn": 0,
       "fp": 1,
-      "found_ids": [],
-      "missed": [
-        "B7 JWT imzası doğrulanmıyor (jwt.decode), rol token'dan alınıyor (satır [8, 12])"
+      "found_ids": [
+        "B7"
       ],
+      "missed": [],
       "false_positives": [
-        "CWE-285 satır [17]: Missing authorization check"
+        "CWE-285 satır [17]: Missing authorization"
       ]
     },
     "settings_merge.js": {
@@ -111,15 +108,13 @@
       "expected": 2,
       "tp": 0,
       "fn": 2,
-      "fp": 1,
+      "fp": 0,
       "found_ids": [],
       "missed": [
         "B9 race condition: bakiye kontrolü ve düşüm atomik değil (satır [12, 14])",
         "B10 negatif tutar kabul ediliyor (ters transfer) (satır [11, 12, 14])"
       ],
-      "false_positives": [
-        "CWE-89 satır [14, 15]: SQL Injection"
-      ]
+      "false_positives": []
     },
     "avatar_upload.php": {
       "expected": 1,
@@ -136,28 +131,24 @@
       "expected": 2,
       "tp": 0,
       "fn": 2,
-      "fp": 1,
+      "fp": 0,
       "found_ids": [],
       "missed": [
         "B12 tahmin edilebilir sıfırlama token'ı (mt_srand(time())) (satır [6, 7])",
         "B13 token gevşek == ile karşılaştırılıyor (type juggling) (satır [17])"
       ],
-      "false_positives": [
-        "CWE-620 satır [15, 16, 17, 18, 19, 20]: Unverified Password Change"
-      ]
+      "false_positives": []
     },
     "invoices.go": {
       "expected": 1,
       "tp": 0,
       "fn": 1,
-      "fp": 1,
+      "fp": 0,
       "found_ids": [],
       "missed": [
         "B14 IDOR: fatura sahibi kontrol edilmiyor (satır [23, 26])"
       ],
-      "false_positives": [
-        "CWE-89 satır [26]: SQL Injection"
-      ]
+      "false_positives": []
     },
     "safe_users_api.js": {
       "expected": 0,
@@ -179,7 +170,7 @@
       "missed": [],
       "false_positives": [
         "CWE-120 satır [19]: Buffer Copy without Checking Size of Input",
-        "CWE-131 satır [23]: Incorrect Calculation of Buffer Size"
+        "CWE-125 satır [23]: Out-of-bounds Read"
       ]
     }
   }
