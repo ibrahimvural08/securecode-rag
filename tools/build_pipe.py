@@ -5,14 +5,17 @@ securecode/ altında bir değişiklik yaptıysan bunu tekrar çalıştır.
 """
 import os
 import pprint
+import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AUTHORS = os.getenv("PIPE_AUTHORS", "Takım 20 - Furkan Arık, İbrahim Vural, Mustafa Karçak")
 
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     srcs = {}
-    for name in ("config", "clients", "sinks", "fixes", "units", "analyzer"):
+    for name in ("config", "clients", "units", "taint", "sinks", "fixes", "logic", "analyzer"):
         with open(os.path.join(ROOT, "securecode", f"{name}.py"), encoding="utf-8") as f:
             srcs[name] = f.read()
     with open(os.path.join(ROOT, "tools", "pipe_template.py"), encoding="utf-8") as f:

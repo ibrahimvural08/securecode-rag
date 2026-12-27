@@ -35,13 +35,20 @@ uydurma bulgular üretebilir. Bu yüzden:
 0. **Fonksiyon bazlı analiz**: dosya fonksiyonlara bölünür. Her fonksiyon, dosyanın taslağıyla
    (global tanımlar, diğer fonksiyonların imzaları) birlikte ve 9 maddelik bir güvenli kod inceleme
    kontrol listesiyle ayrı ayrı incelenir.
-1. **Sink ön taraması** (`securecode/sinks.py`, ~75 kural) riskli satırları işaretler ve modelin
-   dikkatini oraya çeker. Bu işaretler kanıt değil, ipucudur. Doğrulamayı model yapar.
+1. **Ön tarama** riskli satırları işaretler ve modelin dikkatini oraya çeker. İki parçadır:
+   - `securecode/sinks.py` (76 kural) satırlara tek tek bakar.
+   - `securecode/taint.py` kullanıcıdan gelen verinin fonksiyon içinde hangi değişkenlere geçtiğini
+     izler. Veri tehlikeli bir işleme korumasız ulaşıyorsa işaretler (SSRF, dosya yolu, zip slip,
+     komut, SQL, XSS, yönlendirme...). Tahmin edilebilir token, gevşek karşılaştırma, imzasız JWT,
+     XXE ve kapatılmış TLS denetimi için de kuralları vardır.
 2. **Çok sorgulu retrieval**: hem kodun kendisiyle hem de her riskli satırın açıklamasıyla
    Qdrant'ta arama yapılır, ilgili CWE kayıtları doğrudan da çekilir.
 3. **Odaklı doğrulama**: modelin ilk geçişte değinmediği her riskli satır, kısa ve tek noktaya
    odaklı ikinci bir soruyla ("bu satır açık mı?") tekrar sorulur. Küçük modeller tek bir noktaya
-   odaklanınca çok daha isabetli çalışıyor.
+   odaklanınca çok daha isabetli çalışıyor. Soruya aynı türden açıklı/düzeltilmiş bir örnek ve o
+   türe özgü ölçüt eklenir. Model "güvenli" derse koruyan satırı koddan göstermesi istenir.
+   **Mantık hataları** (`securecode/logic.py`): başkasının kaydına erişim, eksi tutar, yarış durumu ve
+   girişsiz yönetici işlemi için denetim eksik görünüyorsa yalnızca o konu sorulur.
 4. **Yapılandırılmış çıktı**: model JSON döner; satır numaraları doğrulanır, uydurma satırlar
    atılır. Önem derecesi CWE'ye göre sabit bir tablodan atanır.
 5. Uzun dosyalar 140 satırlık, çakışan pencerelere bölünür.
@@ -119,7 +126,7 @@ pip install -r requirements.txt
   python download_kb.py      # sadece kb/raw boşsa ve internet varsa gerekir
   python ingest.py
   ```
-  `ingest.py`, `kb/curated`, `kb/raw/cwe` ve `kb/raw/owasp` altındaki her şeyi chunk'lara böler,
+  `ingest.py`, `kb/curated`, `kb/examples`, `kb/raw/cwe` ve `kb/raw/owasp` altındaki her şeyi chunk'lara böler,
   `nomic-embed-text` ile embed eder ve `security_kb` koleksiyonuna yazar.
 
 **5) Analiz:**
@@ -306,6 +313,25 @@ app.run(debug=False)  # and return generic error pages
 
 ### Ölçülen sonuçlar
 
+**Son sürüm (27.12.2026, `llama3.1:8b`, her test bir kez çalıştırıldı):**
+
+| Test | Sonuç |
+|---|---|
+| `blindtest/` (14 dosya, 14 açık) | 12 bulundu, 2 kaçtı, 2 yanlış alarm: recall %86, precision %86 |
+| Bağımsız sınav (60 açıklı/düzeltilmiş çift) | Açıklı kodda 54/60 yakalandı (%90); düzeltilmiş kodda 16/60 aynı türden alarm (%27), her türden uyarı sayılırsa 25/60 |
+
+- `blindtest/` sonuçları bu sürüm geliştirilirken incelendi (hangi türlerin kaçtığına bakıldı). Set bundan
+  sonra tam anlamıyla "kör" sayılmaz, %86 iyimser olabilir.
+- Bağımsız sınavın kodları kısadır ve 60 çift yalnızca 12 kadar farklı fonksiyon görevinin çeşitlemesidir. Burada
+  yalnızca açık türü karşılaştırılır, satır numarası denetlenmez.
+- Bu sınavdan sonra XSS taraması genişletildi ve tartışmasız korumalar (`taint.proven_safe`) tanınır oldu.
+  **Yalnızca XSS yeniden ölçüldü:** 11 çiftte 10 açık yakalandı, 1 yanlış alarm. Bunların 5'i yukarıdaki
+  sınavdan (önce 1/5, şimdi 5/5), 6'sı yeni yazılmış kod (5/6). Kaçan tek örnek (kısa bir Python
+  fonksiyonu) sonradan düzeltildi ve tek başına yeniden denendiğinde yakalandı. Yukarıdaki iki test yeni sürümle
+  tekrarlanmadı; yanlış alarmların modelle birlikte ne kadar azaldığı ölçülmedi.
+
+**Önceki sürüm** (küçük veri seti, veri akışı taraması ve mantık soruları yok) aşağıdadır.
+
 Sistem iki ayrı test setiyle ölçüldü:
 - **`examples/`**: geliştirme sırasında kullanılan örnekler. Kurallar ve prompt'lar bunlara bakılarak ayarlandı.
 - **`blindtest/`**: **kör test.** Ünlü gerçek açıkların (Heartbleed, Log4Shell, zip slip, XXE, SSRF,
@@ -356,6 +382,14 @@ saklanıyor.
 - Rapordaki **"En riskli bölgeler"** listesi, doğrulanamayan şüpheleri de gösterir. Elle incelemeye
   buradan başlanması önerilir.
 - Test internet bağlantısı kapalıyken de çalıştırılmış ve aynı şekilde çalışmıştır.
+
+### Hızlı kural testi (`tests/test_scan.py`)
+
+`python tests/test_scan.py` tarama kurallarını, mantık sorularının tetikleyicilerini ve analiz hattını
+sahte bir modelle dener. Ollama ve Qdrant gerekmez, bir saniye sürer.
+
+Son geliştirmeler tek tek kapatılabilir (karşılaştırma için): `FLOW_SCAN=0`, `EXAMPLE_VERIFY=0`,
+`LOGIC_CHECKS=0`, `SAFE_PROOF=0` ortam değişkenleri.
 
 ### Ölçülebilir değerlendirme (`evaluate.py`)
 
@@ -408,18 +442,23 @@ rag/
 ├── securecode/
 │   ├── config.py             ayarlar
 │   ├── clients.py            Ollama + Qdrant REST istemcileri
-│   ├── kb_parse.py           CWE XML ve Markdown chunk'lama
+│   ├── kb_parse.py           CWE XML, Markdown ve kod örneklerini kayda çevirme
 │   ├── sinks.py              dil tespiti + tehlikeli desen kuralları + injection tespiti
+│   ├── taint.py              veri akışı taraması + koruma tanıma
+│   ├── logic.py              mantık hataları için tetikleyiciler ve sorular
 │   ├── fixes.py              doğrulanmış referans güvenli kod örnekleri
 │   ├── units.py              kodu fonksiyonlara bölme
 │   └── analyzer.py           retrieval + prompt + rapor
 ├── kb/
+│   ├── DATASET.md            veri seti raporu: kaynaklar, lisanslar, dağılım, elenenler
+│   ├── examples/             zafiyetli/düzeltilmiş kod örnekleri (jsonl.gz)
 │   ├── curated/              elle hazırlanmış zafiyet desen kartları
 │   └── raw/                  CWE XML ve OWASP cheat sheet'leri
 ├── snapshot/                 önceden embed edilmiş bilgi tabanı
 ├── examples/                 test dosyaları + expected.json (beklenen açıklar)
+├── tests/                    modelsiz hızlı kural testi
 ├── eval/                     değerlendirme sonuçları ve baseline
-└── tools/                    build_pipe.py, make_zip.py
+└── tools/                    build_dataset.py (veri setini üretir), build_pipe.py, make_zip.py
 ```
 
 ---
@@ -439,6 +478,21 @@ rag/
 ---
 
 ## 10. Bilgi tabanını genişletme
+
+**Kod örnekleri.** `kb/examples/` elle düzenlenmez; `tools/build_dataset.py` ham kaynaklardan üretir.
+Betiğin başında hangi kaynağın nereden alınacağı yazar (toplam ~1,3 GB, repoya konmaz):
+
+```powershell
+pip install pyarrow
+python tools/build_dataset.py <ham_klasör>
+python ingest.py
+```
+
+Süzgeçler: CWE'si belli olmayan, dağınık commit'ten gelen, yalnızca yorum değiştiren, bozuk, tekrar eden
+ya da test setleriyle örtüşen örnekler atılır. Kaç kaydın neden elendiği `kb/DATASET.md` içindedir.
+
+**Desen kartları.**
+
 
 `kb/curated/` altına aynı biçimde yeni bir `.md` dosyası ekle (her `##` başlığı bir chunk olur,
 başlıkta `CWE-xxx` geçmesi önerilir). Sonra:
