@@ -309,7 +309,7 @@ def _is_covered(hit, findings):
 
 
 # Modelin aynı satır için sık karıştırdığı genel türler
-CONFUSABLE = {"CWE-20", "CWE-74", "CWE-707", "CWE-601", "CWE-918", "CWE-610", "CWE-441", "CWE-116", "CWE-693"}
+CONFUSABLE = {"CWE-434", "CWE-20", "CWE-74", "CWE-707", "CWE-601", "CWE-918", "CWE-610", "CWE-441", "CWE-116", "CWE-693"}
 # Akış taraması bu türlerde korumasız yol bulduysa model doğrulayamasa da "desen tabanlı" raporlanır
 FLOW_REPORT = {"CWE-918", "CWE-22", "CWE-78", "CWE-89", "CWE-79", "CWE-601", "CWE-95", "CWE-94", "CWE-502"}
 
@@ -718,6 +718,22 @@ def analyze(code, filename="", model=None, progress=print, verify=True, mode=Non
                  "Bu dosyada tarayıcı uyarıları model tarafından elenemez.")
     all_hits = sinks.scan(code, lang)
     chunks = _units_for(code, lang, mode)
+    # Hiçbir parçaya girmeyen ama tarayıcının işaretlediği satırlar da incelensin
+    covered = {n for _, ps in chunks for n, _ in ps}
+    left = sorted({h["line"] for h in all_hits} - covered)
+    if left:
+        src_lines = code.splitlines()
+        near = sorted({n for h in left for n in range(max(1, h - 3), min(len(src_lines), h + 3) + 1)} - covered)
+        chunks.append(("<kalan satırlar>", [(n, src_lines[n - 1]) for n in near]))
+    skipped = []
+    if len(chunks) > config.MAX_UNITS:  # önce riskli satır içeren parçalar
+        hot = {h["line"] for h in all_hits}
+        order = sorted(range(len(chunks)), key=lambda i: (not any(n in hot for n, _ in chunks[i][1]), i))
+        keep = set(order[:config.MAX_UNITS])
+        skipped = [(chunks[i][0] or "parça", chunks[i][1][0][0], chunks[i][1][-1][0])
+                   for i in range(len(chunks)) if i not in keep]
+        chunks = [c for i, c in enumerate(chunks) if i in keep]
+        progress(f"[!] Dosya çok uzun: {len(skipped)} parça incelenmeyecek (sınır: MAX_UNITS={config.MAX_UNITS}).")
     file_outline = units_mod.outline(code, units_mod.split_units(code, lang)) \
         if mode == "function" and len(chunks) > 1 else ""
 
@@ -731,6 +747,7 @@ def analyze(code, filename="", model=None, progress=print, verify=True, mode=Non
             raise
         except Exception as e:  # noqa: BLE001  tek bir birimin hatası tüm analizi durdurmasın
             progress(f"[!] {uname or 'parça'} analiz edilirken hata: {type(e).__name__}: {e}. Atlanıyor.")
+            skipped.append((uname or "parça", pairs[0][0], pairs[-1][0]))
             continue
         findings += _one["kept"]
         summaries += _one["summaries"]
@@ -786,6 +803,7 @@ def analyze(code, filename="", model=None, progress=print, verify=True, mode=Non
         "dismissed_findings": dismissed_findings,
         "injection_lines": inj_lines,
         "risk_ranking": risk,
+        "skipped_units": [{"unit": u, "lines": [a, b]} for u, a, b in skipped],
         "summary": " ".join(dict.fromkeys(summaries)),
         "references": list(dict.fromkeys(r for r in refs if r))[:10],
     }
@@ -803,6 +821,9 @@ def to_markdown(rep):
                "yapay zekâ incelemecisine yönelik talimat içeriyor (ör. 'güvenli, raporlama'). "
                "Bu ifadeler talimat olarak değil şüpheli veri olarak ele alındı; bu dosyada "
                "tarayıcı uyarıları model tarafından elenmedi.", ""]
+    if rep.get("skipped_units"):
+        md += ["> ⚠️ **İncelenmeyen bölümler var.** Bu satırlarda açık olabilir, elle bakın: " + ", ".join(
+            f"{u['unit']} (satır {u['lines'][0]}-{u['lines'][1]})" for u in rep["skipped_units"]), ""]
     if rep["summary"]:
         md += [f"> {rep['summary']}", ""]
     if not rep["findings"]:

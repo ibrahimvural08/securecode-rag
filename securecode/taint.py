@@ -143,7 +143,7 @@ SINKS = [
     # LDAP / XPath / başlık / log / toplu atama / ReDoS
     (WEB, r"(?i)\(\s*(uid|cn|sAMAccountName|mail|ou)\s*=.*([\"']\s*[+.%]|\$|\{|%s)", "ldap", ["CWE-90"], True),
     (WEB, r"(?i)(xpath|selectNodes|SelectSingleNode|evaluate)\w*\s*\(.*([\"']\s*[+.%]|\$|\{)", "xpath", ["CWE-643"], True),
-    (WEB, r"(?i)\b(set_?header|add_?header|setcookie|header)\s*\(|\.headers\[[^\]]+\]\s*=", "header", ["CWE-113"], False),
+    (WEB - {"php"}, r"(?i)\b(set_?header|add_?header|setcookie|header)\s*\(|\.headers\[[^\]]+\]\s*=", "header", ["CWE-113"], False),
     ({"python", "java", "go", "csharp", "javascript"}, r"\b(log(ger|ging)?|LOG|console)\.(info|warn(ing)?|error|debug|log|Print\w*)\s*\(", "log", ["CWE-117"], False),
     ({"javascript"}, r"\.(create|update|updateOne|findByIdAndUpdate|assign|build|merge)\s*\((?=.*\breq\.body\s*[,)])", "mass", ["CWE-915"], False),
     ({"python"}, r"\*\*\s*\(?request\.\w+|setattr\s*\(", "mass", ["CWE-915"], False),
@@ -164,7 +164,7 @@ _SINKS = [(ls, re.compile(rx), fam, cwes, par) for ls, rx, fam, cwes, par in SIN
 
 # ---------------------------------------------------------------- Bağlam kuralları (akış gerektirmez)
 SECRETISH = (r"(?i)token|passw|secret|session|\botp\b|nonce|salt|csrf|reset|api_?key|priv(ate)?_?key|verification|captcha|invite|"
-             r"credential|\biv\b|cookie|auth")
+             r"credential|\biv\b|cookie|auth|sifre|parola|sifirla|dogrula|onay_?kod|davet|gizli|anahtar")
 # (diller, desen, yakınında (±6 satır) aranan | None, fonksiyonda bulunursa susturan | None, CWE'ler, açıklama)
 CONTEXT = [
     ({"php"}, r"\b(mt_rand|rand|mt_srand|srand|uniqid|lcg_value|str_shuffle|array_rand)\s*\(", SECRETISH, r"random_bytes|random_int|openssl_random", ["CWE-338", "CWE-330"], "predictable random value used for a secret"),
@@ -244,6 +244,12 @@ SAFE_CALL = re.compile(r"(?i)[\w.]*(escape|encode|sanitiz|purify|htmlspecialchar
 AUTO_ESCAPED = re.compile(r"\b(html|svg|safeHtml|htl)`|html/template|render_template\s*\(")
 
 
+# Veritabanından okunan kayıt: daha önce bir kullanıcı yazmış olabilir (depolanan XSS)
+DB_ROW = re.compile(r"(?i)fetch_?(assoc|array|object|row|all|one|many|column)?\s*\(|->fetch\w*\s*\(|\.(getString|fetchone|fetchall|findAll|findMany|"
+                    r"toArray|objects\.(all|filter|get))\s*\(|\bget_results?\s*\(")
+PLAIN_FIELD = re.compile(r"(?i)(\[\s*[\"']?|->|\.)(id|\w+_id|count|total|adet|sayi|puan|kredi|price|fiyat|tarih|date|created_at)[\"']?\s*\]?\s*$")
+
+
 def _html_hits(nums, body, lang, level):
     """[(satır, düzey)] ; HTML metninin içine kaçışsız yazılan değişkenler."""
     text = "\n".join(body[n] for n in nums)
@@ -254,6 +260,17 @@ def _html_hits(nums, body, lang, level):
         m = ASSIGN.match(body[n])
         if m and HTML_SAFE.search(m.group(2) + (body[nums[i + 1]] if i + 1 < len(nums) and m.group(2).count("(") > m.group(2).count(")") else "")):
             safe.add(m.group(1))
+    stored = set()
+    for _ in range(2):
+        for n in nums:
+            pairs = [(m.group(1), m.group(2)) for m in [ASSIGN.match(body[n]) or re.search(r"\bwhile\s*\(\s*(\$\w+)\s*=(?!=)\s*(.+)", body[n])] if m]
+            for k, rx in enumerate(LOOPS):
+                m = rx.search(body[n])
+                if m:
+                    pairs.append((m.group(1), m.group(2)) if k == 0 else (m.group(2), m.group(1)))
+            for lhs, rhs in pairs:
+                if (DB_ROW.search(rhs) or _uses(rhs, stored)) and not HTML_SAFE.search(rhs) and not CAST.match(rhs):
+                    stored.update(set(_idents(lhs)) - {"_", "err", "ok", "error"} - safe)
     out, open_tpl = [], False
     for n in nums:
         l = body[n]
@@ -274,6 +291,8 @@ def _html_hits(nums, body, lang, level):
         best = 0
         for e in exprs:
             if not HTML_SAFE.search(e) and not _uses(e, safe):
+                if _uses(e, stored) and not PLAIN_FIELD.search(e.strip()):
+                    best = max(best, 1)
                 best = max(best, level(re.sub(r"\"[^\"]*\"|'[^']*'", "''", e) if lang != "php" else e))
         if best:
             out.append((n, best))
@@ -382,6 +401,26 @@ def _blocks(code, lang):
     return out
 
 
+WRITES = re.compile(r"(file_put_contents|(writeFile|appendFile)(Sync)?|(os|ioutil)\.WriteFile|File\.(Write|Append)All\w*)\s*\(")
+
+
+def _first_arg(call):
+    """f(a, b) -> 'f(a' ; iç içe parantez ve tırnaklar atlanır."""
+    depth, quote = 0, None
+    for i, ch in enumerate(call):
+        if quote:
+            quote = None if ch == quote and call[i - 1] != "\\" else quote
+        elif ch in "\"'`":
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif ch == "," and depth == 1:
+            return call[:i]
+    return call
+
+
 def scan(code, lang):
     """[{"line", "code", "cwes", "desc", "flow"}] ; ayrıca susturulacak (satır, aile) kümesi."""
     raw = code.splitlines()
@@ -463,6 +502,8 @@ def scan(code, lang):
                     if arg.count("(") <= arg.count(")"):
                         break
                     arg += " " + body[k]
+                if fam == "path" and WRITES.match(arg):
+                    arg = _first_arg(arg)  # ikinci argüman dosya adı değil, içeriktir
                 lv = level(arg)
                 if lv == 2 and not guarded(fam):
                     add(n, cwes, FLOW_DESC[fam], True)
@@ -527,6 +568,14 @@ def proven_safe(cwe, code_lines, lang):
     elif cwe == "CWE-502":
         if re.search(r"\bjson\.loads?\s*\(|JSON\.parse\s*\(|json_decode\s*\(", text) and not _UNSAFE_DESER.search(text):
             return "only JSON is parsed; JSON cannot create arbitrary objects"
+    elif cwe == "CWE-434":
+        # Yalnızca dosyayı dışarı veren (indirme) kod: yazma, yükleme ya da uzantı işi yoksa
+        if re.search(r"\b(readfile|fpassthru|send_file|sendFile|ServeFile|TransmitFile|PhysicalFile|FileInputStream)\s*\(", text) and not re.search(
+                r"(?i)upload|multipart|_FILES|\bfiles?\b\s*(\[|\.save|\.mv)|transferTo|IFormFile|HttpPostedFile|formidable|multer|getPart|"
+                r"write|\bput\w*\s*\(|save|copy|move|rename|OutputStream|\bext\w*|mime|allowed", text):
+            return "this code only sends an existing file, it does not store an uploaded one"
+    elif cwe == "CWE-89" and lang == "php" and _constant_php_sql(body):
+        return "every SQL text is a constant string; values are bound separately"
     elif cwe == "CWE-89" and lang == "python":
         marks = set(re.findall(r"(?m)^\s*(\w+)\s*=\s*['\"]\s*,\s*['\"]\.join\s*\(.*['\"](?:\?|%s)['\"].*\)\s*$", text))
         sql = [l for l in body if re.search(r"(?i)\b(select|insert|update|delete)\b.*\b(from|into|set|where)\b", l)]
@@ -548,6 +597,17 @@ def proven_safe(cwe, code_lines, lang):
     elif cwe in ("CWE-787", "CWE-125", "CWE-129", "CWE-193", "CWE-120", "CWE-119", "CWE-122", "CWE-121", "CWE-788") and lang in ("c", "cpp"):
         return _bounded_memory(body, text)
     return None
+
+
+def _constant_php_sql(body):
+    """Bütün sorgular doğrudan sabit metinle mi hazırlanıyor? Tek bir belirsizlikte False."""
+    text = "\n".join(body)
+    calls = re.findall(r"(?:mysqli_(?:query|prepare|multi_query|real_query|execute_query)\s*\(\s*\$[\w>-]+\s*,|"
+                       r"->\s*(?:query|prepare|exec|multi_query|raw|select|whereRaw)\s*\()\s*([^\n]*)", text)
+    n_calls = len(re.findall(r"(?i)\b(mysqli?_\w*query|pg_query\w*|mysqli_prepare|sqlsrv_query|sqlite_query|DB::\w+)\s*\(|->\s*(query|prepare|exec|multi_query|raw|select|whereRaw)\s*\(", text))
+    if not calls or n_calls != len(calls):
+        return False
+    return all(re.match(r"('[^'\n]*'|\"[^\"$\n]*\")\s*\)", c) for c in calls)
 
 
 def _bounded_memory(body, text):

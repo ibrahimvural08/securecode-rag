@@ -52,6 +52,13 @@ SCAN = [
     ("format-c", "c", "CWE-134",
      "void say(char *msg) {\n  fprintf(stderr, msg);\n}\n",
      "void say(char *msg) {\n  char b[64];\n  snprintf(b, sizeof(b), \"%s\", msg);\n  fprintf(stderr, \"%s\", b);\n}\n"),
+    ("depolanan-xss", "php", "CWE-79",
+     "<?php\nfunction yaz($c) {\n  $r = mysqli_query($c, 'SELECT t FROM y');\n  while ($s = mysqli_fetch_assoc($r)) {\n    echo '<p>' . $s['t'] . '</p>';\n  }\n}\n",
+     "<?php\nfunction yaz($c) {\n  $r = mysqli_query($c, 'SELECT t FROM y');\n  while ($s = mysqli_fetch_assoc($r)) {\n    echo '<p>' . htmlspecialchars($s['t']) . '</p>';\n  }\n}\n"),
+    ("parola-kisaltma", "php", "CWE-798", "<?php\n$db_pass = 'Kx9!vale77';\n", "<?php\n$db_pass = getenv('DB_PASS');\n$passField = 'password_hash';\n"),
+    ("dosya-degil-adres", "php", "CWE-918",
+     "<?php\nfunction al() {\n  $link = $_POST['link'];\n  $x = file_get_contents($link);\n  file_put_contents('/tmp/a.dat', $x);\n}\n",
+     "<?php\nfunction al() {\n  $yol = '/srv/veri/' . $_POST['ad'];\n  $x = file_get_contents($yol);\n  return $x;\n}\n"),
     ("cmd-go-const", "go", None, "", "func list() {\n\tout, err := exec.Command(\"ls\", \"-la\").Output()\n\t_ = out\n\t_ = err\n}\n"),
     ("yorumdaki-koruma", "python", "CWE-22",
      "@app.get('/f')\ndef f():\n    # realpath ve basename ile korunuyor\n    n = request.args['n']\n    return open('/srv/' + n).read()\n", ""),
@@ -60,6 +67,9 @@ LOGIC = [
     ("idor", "python", "ownership",
      "@app.get('/messages/<int:id>')\n@login_required\ndef message(id):\n    m = db.execute('SELECT body FROM messages WHERE id = ?', (id,)).fetchone()\n    return jsonify(m)\n",
      "@app.get('/messages/<int:id>')\n@login_required\ndef message(id):\n    m = db.execute('SELECT body FROM messages WHERE id = ? AND user_id = ?', (id, current_user.id)).fetchone()\n    return jsonify(m)\n"),
+    ("idor-php", "php", "ownership",
+     "function fatura($c) {\n  $id = (int) $_GET['musteri_id'];\n  $s = $c->prepare('SELECT * FROM faturalar WHERE musteri_id = ?');\n  $s->bind_param('i', $id);\n  $s->execute();\n}\n",
+     "function fatura($c) {\n  $id = (int) $_SESSION['musteri_id'];\n  $s = $c->prepare('SELECT * FROM faturalar WHERE musteri_id = ?');\n  $s->bind_param('i', $id);\n  $s->execute();\n}\n"),
     ("eksi-adet", "javascript", "amount",
      "app.post('/cart', (req, res) => {\n  const qty = req.body.qty;\n  const cost = qty * item.price;\n  wallet.charge(req.user, cost);\n  res.json({ cost });\n});\n",
      "app.post('/cart', (req, res) => {\n  const qty = Number(req.body.qty);\n  if (qty <= 0) return res.sendStatus(400);\n  const cost = qty * item.price;\n  wallet.charge(req.user, cost);\n  res.json({ cost });\n});\n"),
@@ -82,6 +92,10 @@ PROOF = [
      "def f(a):\n    return subprocess.run(['wc', '-l', a], capture_output=True)\n",
      "def f(a):\n    return subprocess.run(['sh', '-c', a], capture_output=True)\n"),
     ("komut-shell", "python", "CWE-78", "", "def f(a):\n    return subprocess.run(['wc ' + a], shell=True)\n"),
+    ("yukleme-yok", "php", "CWE-434", "readfile('/srv/afis/' . basename($_GET['a']));\n", "move_uploaded_file($_FILES['f']['tmp_name'], $h);\n"),
+    ("sabit-sql", "php", "CWE-89",
+     "$s = mysqli_prepare($c, \"UPDATE h SET b = b - ? WHERE id = ?\");\nmysqli_stmt_bind_param($s, 'di', $t, $i);\n",
+     "$s = mysqli_prepare($c, \"UPDATE h SET b = b - ? WHERE id = $i\");\nmysqli_stmt_bind_param($s, 'd', $t);\n"),
     ("json", "python", "CWE-502", "def f(d):\n    return json.loads(d)\n", "def f(d):\n    return pickle.loads(json.loads(d)['x'])\n"),
     ("sorgu", "python", "CWE-89",
      "def f(c, xs):\n    marks = ','.join('?' for _ in xs)\n    q = f\"SELECT a FROM t WHERE b IN ({marks})\"\n    return c.execute(q, xs)\n",
@@ -147,6 +161,11 @@ def main():
     for ans in ('{"vulnerable": true, "cwe": "CWE-22", "title": "t", "findings": [{"title": "t", "cwe": "CWE-22", "lines": [3]}]}',
                 '{"vulnerable": false, "protection": "if (x) return"}', "{}", "bozuk json", "[]"):
         fails += [f"hat ({ans[:20]}): {m}" for m in pipeline(ans)]
+    # Uzun dosyada hiçbir parça sessizce atlanmamalı
+    long = "<?php\n" + "".join(f"function f{i}($a) {{\n  $b = $a + {i};\n  return $b;\n}}\n" for i in range(40))
+    seen_lines = {n for _, ps in analyzer._units_for(long, "php", "function") for n, _ in ps}
+    if len(seen_lines) < 160:
+        fails.append(f"uzun dosya: yalnızca {len(seen_lines)}/160 satır inceleniyor")
     # Koruma kanıtı: uydurma satır kabul edilmemeli
     lt = {1: "n = request.args['n']", 2: "if n not in NAMES: abort(400)", 3: "open(n)"}
     if not analyzer._protection_ok({"protection": "if n not in NAMES: abort(400)"}, 3, lt, "path"):

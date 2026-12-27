@@ -8,10 +8,13 @@ import re
 
 from . import taint
 
-OWNER = r"(?i)(user_?id|owner|current_?user|req\.user|created_?by|account_?id|tenant|customer_?id|member_?id|\buid\b|author)"
+OWNER = r"(?i)(user_?id|owner|current_?user|req\.user|created_?by|account_?id|tenant|customer_?id|member_?id|\buid\b|author|ogrenci_?id|kullanici_?id|musteri_?id|uye_?id|sahip)"
 OWNER_CHECK = re.compile(OWNER + r"[\w.()\]\[\"']*\s*(!==?|===?|\.equals|<>)|(!==?|===?)\s*[\w.$\[\"'>-]*" + OWNER[4:]
                          + r"|(?i:authorize|has_?perm|can_?access|is_?owner|check_?access|policy|belongs_?to)")
-FETCH = re.compile(r"(?i)\b(select\b.+\bfrom|update\b.+\bset|delete\s+from)\b.+\bwhere\b.*\bid\b|"
+# Oturumdaki kullanıcının kimliği
+SESSION_ID = re.compile(r"(?i)\$_SESSION\s*\[|\bsession(\[|\.get|\.\w*id)|current_?user|req\.user|request\.user|Auth::(id|user)|auth\(\)->|principal|\bg\.user|"
+                        r"getUserPrincipal|User\.Identity|\bclaims\b")
+FETCH = re.compile(r"(?i)\b(select\b.+\bfrom|update\b.+\bset|delete\s+from)\b.+\bwhere\b.*\b(\w+_)?(id|no)\b\s*=|"
                    r"\b(findById|find_by_id|findByPk|findOne|findUnique|get_object_or_404|findOrFail|FindAsync|getOne|"
                    r"getReferenceById|deleteById|destroy|find_by)\b\s*\(?|\.objects\.(get|filter)\s*\(|\bfind\s*\(?\s*params|"
                    r"\.query\.get\s*\(|\.(First|Find)\s*\(\s*&")
@@ -23,7 +26,7 @@ ARITH = re.compile(r"(?i)[-+*]=|(?<![-\w])[\w.$\]\)>]+\s*[-+*]\s*[\w.$(?:@]+|\b(
 POSITIVE = re.compile(r"(?i)(" + AMOUNT + r"[\w.()\]\"']*\s*(<=?|>=?)\s*-?[01]\b|[01]\s*(<=?|>=?)\s*" + AMOUNT
                       + r"|\babs\s*\(|positive|\bmin(imum)?\s*[:=(]\s*[01]\b|gt\s*=\s*0|ge\s*=\s*[01]|@Min|unsigned|\buint)")
 
-STATE = r"(?:balance|stock|inventory|seats?|quota|remaining|available|coupon|voucher|redeemed|used|credits?|limit|votes?|bakiye|stok)"
+STATE = r"(?:balance|stock|inventory|seats?|quota|remaining|available|coupon|voucher|kontenjan|kupon|redeemed|used|credits?|limit|votes?|bakiye|stok)"
 CHECK = re.compile(r"(?i)\b(if|unless|while)\b.*\b\w*" + STATE + r"\w*\b")
 ACT = re.compile(r"(?i)\bupdate\b.+\bset\b.*" + STATE + r"|\b\w*" + STATE + r"\w*(\[[^\]]*\]|\.\w+)*\s*([-+]=|=(?!=))|\.save\s*\(|"
                  r"\b(decrement|increment|redeem|withdraw|setBalance|setStock)\w*\s*\(")
@@ -32,7 +35,7 @@ ATOMIC = re.compile(r"(?i)for\s+update|transaction|atomic|\block\w*\b|synchroniz
 
 ROUTE = re.compile(r"(?i)@\w+\.(route|get|post|put|patch|delete)\s*\(|@(Get|Post|Put|Delete|Request)Mapping|"
                    r"\b(app|router)\.(get|post|put|patch|delete)\s*\(|\[Http(Get|Post|Put|Delete)|HandleFunc\s*\(")
-PRIVILEGED = re.compile(r"(?i)admin|/users?/.*(delete|role)|delete_?user|set_?role|grant|promote|impersonate|/config|/settings|shutdown|backup|export")
+PRIVILEGED = re.compile(r"(?i)admin|yonetici|/users?/.*(delete|role)|delete_?user|set_?role|grant|promote|impersonate|/config|/settings|shutdown|backup|export")
 AUTH = re.compile(r"(?i)login_required|auth|session|current_?user|jwt|token|permission|\brole\b.*(==|!=)|passport|principal|before_request|"
                   r"middleware|\[Authorize|@Secured|api_?key")
 
@@ -75,15 +78,28 @@ def triggers(pairs, lang, file_code, head=""):
         return out
     # Yetki: yalnızca istekten gelen kimlikle yapılan sorgular (yardımcı fonksiyonlar değil)
     if (src and src.search(text)) or ROUTE.search(text):
+        mine, asked = set(), set()
+        for _, l in rows:
+            m = taint.ASSIGN.match(l)
+            if m and SESSION_ID.search(m.group(2)):
+                mine.add(m.group(1))
+            elif m and src and src.search(m.group(2)) and re.search(r"(?i)id|no\b|uuid", l):
+                asked.add(m.group(1))
         for i, (n, l) in enumerate(rows):
             stmt = " ".join(x for _, x in rows[i:i + 3])
-            if FETCH.search(l) and ID_NAME.search(stmt) and not re.search(OWNER, stmt.replace("WHERE id", "")) \
-                    and not OWNER_CHECK.search(text):
+            window = " ".join(x for _, x in rows[max(0, i - 1):i + 5])
+            tied = SESSION_ID.search(window) or taint._uses(window, mine)
+            owner_col = re.search(OWNER, stmt.replace("WHERE id", ""))
+            # Sahip sütunu istekten gelen bir değerle karşılaştırılıyorsa bu bir denetim değildir
+            if re.search(r"(?i)passw|sifre|parola|\bpwd\b", stmt):  # giriş sorgusu, kayıt erişimi değil
+                continue
+            if FETCH.search(l) and ID_NAME.search(stmt) and not tied and not OWNER_CHECK.search(text) \
+                    and (not owner_col or taint._uses(window, asked)):
                 add("ownership", [n])
                 break
     amounts = [(n, l) for n, l in rows if AMOUNT_RX.search(l)]
     if amounts and not POSITIVE.search(text):
-        use = [n for n, l in amounts if ARITH.search(l) or re.search(r"(?i)\bupdate\b|\binsert\b|execute", l)]
+        use = [n for n, l in amounts if ARITH.search(l) or re.search(r"(?i)\bupdate\b|\binsert\b|execute|bind\w*\s*\(|setParameter|set(Int|Double|BigDecimal|Long)\s*\(", l)]
         first = [n for n, l in amounts if (src and src.search(l)) or AMOUNT_RX.search(header)]
         if use and first:
             add("amount", [use[0]])

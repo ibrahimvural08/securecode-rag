@@ -330,6 +330,12 @@ app.run(debug=False)  # and return generic error pages
   fonksiyonu) sonradan düzeltildi ve tek başına yeniden denendiğinde yakalandı. Yukarıdaki iki test yeni sürümle
   tekrarlanmadı; yanlış alarmların modelle birlikte ne kadar azaldığı ölçülmedi.
 
+- **Uzun kod denemesi:** 190 satırlık, 17 açıklı yeni bir PHP dosyasında ilk sonuç 10 doğru, 2 yanlış adla bulunan,
+  5 kaçan ve 3 yanlış alarmdı. Uzun dosyada 14 parçadan sonrasının atlandığı da burada görüldü. Düzeltmelerden sonra
+  aynı dosyada 17/17 bulundu, 1 yanlış alarm kaldı. Düzeltmeler bu dosyaya bakılarak yapıldığı için görülmemiş kodda
+  beklenti ilk sonuca daha yakındır.
+- Bir dosyada en çok 60 parça incelenir (`MAX_UNITS`). Aşılırsa incelenmeyen satırlar raporun başında yazılır.
+
 **Önceki sürüm** (küçük veri seti, veri akışı taraması ve mantık soruları yok) aşağıdadır.
 
 Sistem iki ayrı test setiyle ölçüldü:
