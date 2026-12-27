@@ -102,6 +102,53 @@ FIXES = {
     },
 }
 
+FIXES.update({
+    "random": {
+        "python": "token = secrets.token_urlsafe(32)",
+        "php": "$token = bin2hex(random_bytes(32));",
+        "java": "byte[] b = new byte[32]; new SecureRandom().nextBytes(b);",
+        "javascript": 'const token = crypto.randomBytes(32).toString("hex");',
+        "csharp": "var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));",
+        "go": "b := make([]byte, 32)\nif _, err := crand.Read(b); err != nil { return err }  // crypto/rand",
+        "ruby": "token = SecureRandom.hex(32)",
+        "*": "Generate secrets with the platform's cryptographically secure random generator.",
+    },
+    "compare": {
+        "php": "if (!hash_equals($expected, $given)) { http_response_code(403); exit; }",
+        "python": "if not hmac.compare_digest(expected, given): abort(403)",
+        "javascript": "crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b))  // equal lengths required",
+        "*": "Compare secrets with a type-strict, constant-time function.",
+    },
+    "sig": {
+        "javascript": 'const claims = jwt.verify(token, publicKey, { algorithms: ["RS256"] });  // never jwt.decode for auth',
+        "python": 'claims = jwt.decode(token, key, algorithms=["HS256"])  # signature is verified',
+        "*": "Verify the token signature with a fixed algorithm before trusting any claim.",
+    },
+    "race": {
+        "python": 'cur = db.execute("UPDATE accounts SET balance = balance - ? WHERE id = ? AND balance >= ?", (amount, uid, amount))\n'
+                  "if cur.rowcount != 1: abort(409)  # check and update in one atomic statement",
+        "*": "Make check and update atomic: one conditional UPDATE, SELECT ... FOR UPDATE in a transaction, or a lock.",
+    },
+    "amount": {
+        "python": "if amount <= 0: abort(400)",
+        "*": "Reject zero, negative and out-of-range amounts before any calculation.",
+    },
+    "xxe": {
+        "java": 'f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);',
+        "python": "import defusedxml.ElementTree as ET  # or lxml.etree.XMLParser(resolve_entities=False, no_network=True)",
+        "csharp": "var s = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };",
+        "*": "Disable DTDs and external entities in the XML parser.",
+    },
+    "CWE-918": {
+        "*": "Allow-list the destination hosts; resolve the name, reject private/loopback/link-local addresses, and do not follow redirects.",
+    },
+    "CWE-1321": {
+        "javascript": 'if (key === "__proto__" || key === "constructor" || key === "prototype") continue;',
+    },
+    "CWE-601": {"*": "Redirect only to relative paths or to an allow-list of hosts."},
+    "tls": {"*": "Keep certificate and host name verification enabled; add private CAs to the trust store instead."},
+})
+
 
 def reference_fix(family, lang):
     table = FIXES.get(family)

@@ -13,10 +13,16 @@ NUM_CTX = int(os.getenv("NUM_CTX", "8192"))
 TOP_K = int(os.getenv("TOP_K", "6"))
 # function: her fonksiyon ayrı ve kontrol listesiyle incelenir; file: dosya tek parça (eski yöntem)
 ANALYSIS_MODE = os.getenv("ANALYSIS_MODE", "function")
+# Her geliştirme tek başına kapatılabilir (0): sonuç bozulursa nedeni hızla bulunur
+FLOW_SCAN = os.getenv("FLOW_SCAN", "1") != "0"            # veri akışı taraması + koruma tanıma
+EXAMPLE_VERIFY = os.getenv("EXAMPLE_VERIFY", "1") != "0"  # doğrulamada benzer örnek + koruma kanıtı
+SAFE_PROOF = os.getenv("SAFE_PROOF", "1") != "0"          # tartışmasız korumada modelin iddiasını ele
+LOGIC_CHECKS = os.getenv("LOGIC_CHECKS", "1") != "0"      # mantık hataları için tek konulu sorular
 REQUEST_TIMEOUT = int(os.getenv("REQUEST_TIMEOUT", "600"))  # CPU yavaş olabilir
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KB_DIR = os.path.join(BASE_DIR, "kb")
 RAW_DIR = os.path.join(KB_DIR, "raw")
 CURATED_DIR = os.path.join(KB_DIR, "curated")
+EXAMPLES_DIR = os.path.join(KB_DIR, "examples")
 EXPORT_FILE = os.path.join(BASE_DIR, "snapshot", "security_kb.jsonl.gz")

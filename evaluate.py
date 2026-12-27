@@ -23,9 +23,15 @@ EVAL_DIR = os.path.join(config.BASE_DIR, "eval")
 TOL = 2  # satır toleransı
 
 
+EXACT = {"random", "race", "xxe", "sig", "compare", "amount", "tls"}
+
+
 def match(expected, finding):
     fam = analyzer._family(finding["cwe"])
-    fam_ok = any(fam == analyzer._family(c) for c in [expected["cwe"]] + expected.get("alt", []))
+    accepted = [expected["cwe"]] + expected.get("alt", [])
+    # Sonradan eklenen aileler puanlamayı gevşetmesin: bunlarda yalnızca listedeki CWE'ler sayılır
+    fam_ok = finding["cwe"] in accepted or (
+        fam not in EXACT and any(fam == analyzer._family(c) for c in accepted))
     line_ok = any(abs(a - b) <= TOL for a in expected["lines"] for b in finding["lines"])
     return fam_ok and line_ok
 

@@ -2,7 +2,10 @@
 
 Her chunk: {"key", "text", "payload"}. "text" embed edilen ve modele verilen metindir.
 """
+import difflib
 import glob
+import gzip
+import json
 import os
 import re
 import xml.etree.ElementTree as ET
@@ -140,9 +143,23 @@ def _split_md(md, max_chars):
 CWE_RE = re.compile(r"CWE-\d+")
 
 
+# Kaynak kod incelemesine katkısı olmayan (süreç, altyapı, sektör) OWASP belgeleri.
+# Aramada yer kaplayıp ilgili kayıtları geriye itiyorlardı.
+OFF_TOPIC = re.compile(
+    r"^(AI-Powered_Advertising|AML_Sanctions|Abuse_Case|Attack_Surface|Authorization_Regression|"
+    r"Authorization_Testing|Automotive|Bot_Management|C-Based_Toolchain|CI_CD|Choosing_and_Using|"
+    r"Dependency_Graph|Docker|Drone|GitHub_Actions|Infrastructure_as_Code|Kubernetes|Legacy_Application|"
+    r"Logging_Vocabulary|Microservices_based|Network_Segmentation|NodeJS_Docker|Post_Quantum|REST_Assessment|"
+    r"Secure_AI_Model_Ops|Secure_Cloud|Secure_Product_Design|Security_Terminology|Software_Supply_Chain|"
+    r"Subdomain_Takeover|Threat_Modeling|User_Privacy|Verifying_Third_Party|Virtual_Patching|"
+    r"Vulnerability_Disclosure|Vulnerable_Dependency|Workload_Identity|Zero_Trust)")
+
+
 def parse_markdown_dir(folder, source):
     chunks = []
     for path in sorted(glob.glob(os.path.join(folder, "*.md"))):
+        if OFF_TOPIC.match(os.path.basename(path)):
+            continue
         doc = os.path.splitext(os.path.basename(path))[0].replace("_", " ")
         with open(path, encoding="utf-8", errors="ignore") as f:
             md = f.read()
@@ -155,4 +172,59 @@ def parse_markdown_dir(folder, source):
                 "payload": {"source": source, "title": full_title,
                             "cwe_id": cwes[0] if cwes else None, "cwe_ids": cwes},
             })
+    return chunks
+
+
+# ---------------------------------------------------------------- Kod örnekleri
+SOURCE_LABEL = {"cvefixes": "real CVE fix", "codeql": "CodeQL example", "mitre": "MITRE CWE example",
+                "findsecbugs": "Find Security Bugs example", "psalm": "Psalm example", "gosec": "gosec example",
+                "securecodepairs": "secure code pair", "dpo": "example"}
+LABEL_RX = re.compile(r"(?im)[ \t]*(//|#|/\*)\s*(BAD|GOOD|vulnerab\w*|unsafe|insecure|secure|safe)\b[^\n]*")
+
+
+def _focus(bad, good, limit):
+    """Zafiyetli kodun değişen bölgesi + düzeltmenin yalnızca değişen satırları."""
+    a, b = bad.splitlines(), good.splitlines()
+    ops = [o for o in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes() if o[0] != "equal"]
+    if len(bad) <= limit or not ops:
+        shown = bad if len(bad) <= limit else bad[:limit].rsplit("\n", 1)[0] + "\n..."
+    else:
+        def weight(o):  # yorum satırları hariç en çok kod değişen bölge
+            return sum(len(l.strip()) for l in a[o[1]:o[2]] + b[o[3]:o[4]]
+                       if not re.match(r"\s*(//|#(?!include|define|if)|/?\*)", l))
+        top = max(ops, key=weight)
+        lo, hi = max(0, top[1] - 5), min(len(a), top[2] + 5)
+        shown = "\n".join(a[lo:hi])[:limit]
+    same = sum(o[2] - o[1] for o in ops) < 0.6 * max(1, len(a))
+    if good and ops and same:  # küçük düzeltme: fark biçiminde göster
+        fix = "\n".join([f"- {l}" for o in ops for l in a[o[1]:o[2]] if l.strip()] +
+                        [f"+ {l}" for o in ops for l in b[o[3]:o[4]] if l.strip()])
+    else:
+        fix = good
+    return shown, fix
+
+
+def parse_examples(folder):
+    """kb/examples/*.jsonl.gz -> chunk listesi (tools/build_dataset.py üretir)."""
+    chunks = []
+    for path in sorted(glob.glob(os.path.join(folder, "*.jsonl.gz"))):
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            for line in f:
+                r = json.loads(line)
+                shown, fix = _focus(r["vulnerable"], r["fixed"], 520)
+                head = f"{r['cwe_id']} {r['cwe_name']} [{r['lang']}, {SOURCE_LABEL.get(r['source'], 'example')}" \
+                       + (f", {r['cve']}]" if r["cve"] else "]")
+                # Model bir kaydın ilk ~1300 karakterini görür; düzeltme de o sınırın içinde kalmalı
+                text = f"{head}\nWhy: {r['why'][:260]}\nVULNERABLE:\n{shown}"
+                if fix:
+                    text += f"\nFIX:\n{fix[:max(200, 1280 - len(text))]}"
+                code = LABEL_RX.sub("", r["vulnerable"])[:1500]
+                chunks.append({
+                    "key": r["key"], "text": text,
+                    # Sorgu da kod olduğu için vektör açıklamadan değil koddan üretilir
+                    "embed_text": f"Security vulnerability in {r['lang']} code: {r['cwe_name']}\n{code}",
+                    "payload": {"source": "example", "origin": r["origin"], "lang": r["lang"],
+                                "title": f"{r['cwe_id']} {r['title']}", "cwe_id": r["cwe_id"], "cve": r["cve"],
+                                "has_fix": bool(r["fixed"])},
+                })
     return chunks

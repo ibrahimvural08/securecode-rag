@@ -86,9 +86,19 @@ def recreate_collection(dim, name=None):
     r = _q("PUT", f"/collections/{name}",
            json={"vectors": {"size": dim, "distance": "Cosine"}})
     r.raise_for_status()
-    # cwe_id üzerinden doğrudan filtreleme için indeks
-    _q("PUT", f"/collections/{name}/index?wait=true",
-       json={"field_name": "cwe_id", "field_schema": "keyword"})
+    ensure_indexes(name)
+
+
+def ensure_indexes(name=None):
+    """cwe_id, kaynak ve dil üzerinden doğrudan filtreleme için indeksler."""
+    for field in ("cwe_id", "source", "lang"):
+        _q("PUT", f"/collections/{name or config.COLLECTION}/index?wait=true",
+           json={"field_name": field, "field_schema": "keyword"}).raise_for_status()
+
+
+def delete_points(ids, name=None):
+    _q("POST", f"/collections/{name or config.COLLECTION}/points/delete?wait=true",
+       json={"points": list(ids)}).raise_for_status()
 
 
 def upsert(points, name=None):

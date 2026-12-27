@@ -24,7 +24,7 @@ def _load_package():
     pkg.__path__ = []
     pkg._owui = True
     sys.modules["securecode"] = pkg
-    for name in ("config", "clients", "sinks", "fixes", "units", "analyzer"):
+    for name in ("config", "clients", "units", "taint", "sinks", "fixes", "logic", "analyzer"):
         mod = types.ModuleType(f"securecode.{name}")
         mod.__package__ = "securecode"
         mod.__file__ = f"<securecode/{name}.py>"

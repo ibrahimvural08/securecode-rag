@@ -6,6 +6,8 @@ yönlendirmek, (2) küçük modelin dikkatini riskli satırlara çekmek.
 import os
 import re
 
+from . import config, taint
+
 EXT_LANG = {
     ".c": "c", ".h": "c", ".cpp": "cpp", ".cc": "cpp", ".cxx": "cpp", ".hpp": "cpp",
     ".py": "python", ".php": "php", ".java": "java", ".js": "javascript",
@@ -45,7 +47,8 @@ RULES = [
     ({"c", "cpp"}, r"\b(scanf|fscanf|sscanf)\s*\([^;]*%s", ["CWE-120"], "scanf %s without width"),
     ({"c", "cpp"}, r"\b(memcpy|memmove|strncpy|strncat|read|recv|fread)\s*\(",
      ["CWE-787", "CWE-125", "CWE-131"], "length-based copy; check size comes from trusted bound"),
-    ({"c", "cpp"}, r"\b(printf|fprintf|syslog|snprintf)\s*\(\s*[a-zA-Z_]\w*\s*[,)]",
+    ({"c", "cpp"}, r"\b(v?printf\s*\(|(vf|f)printf\s*\([^,\"]+,|v?syslog\s*\([^,\"]+,|v?snprintf\s*\([^,\"]+,[^,\"]+,)"
+     r"\s*(?![A-Z][A-Z0-9_]*\b)[a-zA-Z_]\w*\s*[,)]",
      ["CWE-134"], "format string taken from variable"),
     ({"c", "cpp"}, r"\bfree\s*\(", ["CWE-416", "CWE-415"], "free(): check use-after-free / double free"),
     ({"c", "cpp"}, r"\b(malloc|calloc|realloc|alloca)\s*\([^;]*[*+]", ["CWE-190", "CWE-680"],
@@ -126,7 +129,7 @@ RULES = [
     ({"java"}, r"\.lookup\s*\(|InitialContext", ["CWE-917", "CWE-74"], "JNDI lookup"),
     # ---- JavaScript / Node
     ({"javascript"}, r"\b(eval|Function)\s*\(|setTimeout\s*\(\s*[\"'`]", ["CWE-94"], "code evaluation"),
-    ({"javascript"}, r"child_process|\bexec(Sync)?\s*\(|spawn\s*\([^)]*shell", ["CWE-78"], "command execution"),
+    ({"javascript"}, r"\bexec(Sync)?\s*\(|spawn\s*\([^)]*shell", ["CWE-78"], "command execution"),
     ({"javascript"}, r"innerHTML|outerHTML|document\.write|dangerouslySetInnerHTML|\.html\s*\(",
      ["CWE-79"], "DOM HTML sink"),
     ({"javascript"}, r"\.query\s*\(\s*(`[^`]*\$\{|[\"'][^\"']*[\"']\s*\+)", ["CWE-89"], "SQL concatenation"),
@@ -180,9 +183,15 @@ STRONG = {
 _COMPILED = [(langs, re.compile(rx), cwes, desc) for langs, rx, cwes, desc in RULES]
 
 
+# Tehlikesi yalnızca dış veriyle oluşan türler: bütün argümanlar sabitse ipucu üretilmez
+FLOW_CWES = {"CWE-78", "CWE-94", "CWE-22", "CWE-98", "CWE-918", "CWE-89"}
+
+
 def scan(code, lang, line_offset=0):
     """Kodu satır satır tarar. [{"line", "code", "cwes", "desc"}] döndürür."""
     hits = []
+    use_flow = config.FLOW_SCAN and lang != "unknown"
+    quiet = taint.silenced(code, lang) if use_flow else set()
     for i, line in enumerate(code.splitlines(), start=1 + line_offset):
         s = line.strip()
         if not s or s.startswith(("//", "#", "*", "/*")) and not s.startswith("#include"):
@@ -190,8 +199,22 @@ def scan(code, lang, line_offset=0):
         for langs, rx, cwes, desc in _COMPILED:
             if langs != "*" and lang not in langs:
                 continue
-            if rx.search(line):
-                hits.append({"line": i, "code": s[:160], "cwes": cwes, "desc": desc})
+            m = rx.search(line)
+            if m and (i - line_offset, cwes[0]) not in quiet:
+                if use_flow and (taint.IMPORT.match(line) or
+                                 (cwes[0] in FLOW_CWES and taint.constant_call(line[m.start():]))):
+                    continue
+                hits.append({"line": i, "code": s[:160], "cwes": cwes, "desc": desc, "flow": False})
+    if use_flow:
+        known = {(h["line"], c): h for h in hits for c in h["cwes"]}
+        for h in taint.scan(code, lang):
+            h["line"] += line_offset
+            old = next((known[(h["line"], c)] for c in h["cwes"] if (h["line"], c) in known), None)
+            if old:  # aynı satır ve tür zaten işaretli: yalnızca kanıt düzeyini yükselt
+                old["flow"] = old["flow"] or h["flow"]
+            else:
+                hits.append(h)
+        hits.sort(key=lambda h: h["line"])
     return hits
 
 

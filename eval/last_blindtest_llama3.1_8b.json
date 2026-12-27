@@ -3,25 +3,24 @@
   "mode": "function",
   "model": "llama3.1:8b",
   "embed_model": "nomic-embed-text",
-  "date": "2026-12-07T18:11:18",
+  "date": "2026-12-27T14:22:15",
   "expected": 14,
-  "tp": 7,
-  "fn": 7,
-  "fp": 6,
-  "recall": 0.5,
-  "precision": 0.538,
+  "tp": 12,
+  "fn": 2,
+  "fp": 2,
+  "recall": 0.857,
+  "precision": 0.857,
   "files": {
     "heartbeat.c": {
       "expected": 1,
       "tp": 1,
       "fn": 0,
-      "fp": 2,
+      "fp": 1,
       "found_ids": [
         "B1"
       ],
       "missed": [],
       "false_positives": [
-        "CWE-416 satır [35]: Use-After-Free",
         "CWE-190 satır [25]: Integer Overflow in Allocation Size"
       ]
     },
@@ -40,12 +39,14 @@
       "expected": 1,
       "tp": 1,
       "fn": 0,
-      "fp": 0,
+      "fp": 1,
       "found_ids": [
         "B3"
       ],
       "missed": [],
-      "false_positives": []
+      "false_positives": [
+        "CWE-79 satır [34]: Untrusted data written to HTML output without encoding"
+      ]
     },
     "InvoiceImport.java": {
       "expected": 1,
@@ -60,60 +61,58 @@
     },
     "backup_restore.py": {
       "expected": 1,
-      "tp": 0,
-      "fn": 1,
+      "tp": 1,
+      "fn": 0,
       "fp": 0,
-      "found_ids": [],
-      "missed": [
-        "B5 zip slip: arşivdeki ../ içeren dosya adları (satır [14, 16])"
+      "found_ids": [
+        "B5"
       ],
+      "missed": [],
       "false_positives": []
     },
     "webhook_preview.py": {
       "expected": 1,
-      "tp": 0,
-      "fn": 1,
+      "tp": 1,
+      "fn": 0,
       "fp": 0,
-      "found_ids": [],
-      "missed": [
-        "B6 SSRF: kullanıcı URL'sine sunucudan istek (satır [11, 13])"
+      "found_ids": [
+        "B6"
       ],
+      "missed": [],
       "false_positives": []
     },
     "auth_middleware.js": {
       "expected": 1,
       "tp": 1,
       "fn": 0,
-      "fp": 1,
+      "fp": 0,
       "found_ids": [
         "B7"
       ],
       "missed": [],
-      "false_positives": [
-        "CWE-285 satır [17]: Missing authorization"
-      ]
+      "false_positives": []
     },
     "settings_merge.js": {
       "expected": 1,
-      "tp": 1,
-      "fn": 0,
+      "tp": 0,
+      "fn": 1,
       "fp": 0,
-      "found_ids": [
-        "B8"
+      "found_ids": [],
+      "missed": [
+        "B8 prototype pollution: __proto__ anahtarı engellenmiyor (satır [5, 8, 10, 18])"
       ],
-      "missed": [],
       "false_positives": []
     },
     "wallet.py": {
       "expected": 2,
-      "tp": 0,
-      "fn": 2,
+      "tp": 2,
+      "fn": 0,
       "fp": 0,
-      "found_ids": [],
-      "missed": [
-        "B9 race condition: bakiye kontrolü ve düşüm atomik değil (satır [12, 14])",
-        "B10 negatif tutar kabul ediliyor (ters transfer) (satır [11, 12, 14])"
+      "found_ids": [
+        "B9",
+        "B10"
       ],
+      "missed": [],
       "false_positives": []
     },
     "avatar_upload.php": {
@@ -129,14 +128,14 @@
     },
     "password_reset.php": {
       "expected": 2,
-      "tp": 0,
-      "fn": 2,
+      "tp": 2,
+      "fn": 0,
       "fp": 0,
-      "found_ids": [],
-      "missed": [
-        "B12 tahmin edilebilir sıfırlama token'ı (mt_srand(time())) (satır [6, 7])",
-        "B13 token gevşek == ile karşılaştırılıyor (type juggling) (satır [17])"
+      "found_ids": [
+        "B12",
+        "B13"
       ],
+      "missed": [],
       "false_positives": []
     },
     "invoices.go": {
@@ -154,24 +153,19 @@
       "expected": 0,
       "tp": 0,
       "fn": 0,
-      "fp": 1,
+      "fp": 0,
       "found_ids": [],
       "missed": [],
-      "false_positives": [
-        "CWE-285 satır [12]: Missing authorization check"
-      ]
+      "false_positives": []
     },
     "safe_tlv_parser.c": {
       "expected": 0,
       "tp": 0,
       "fn": 0,
-      "fp": 2,
+      "fp": 0,
       "found_ids": [],
       "missed": [],
-      "false_positives": [
-        "CWE-120 satır [19]: Buffer Copy without Checking Size of Input",
-        "CWE-125 satır [23]: Out-of-bounds Read"
-      ]
+      "false_positives": []
     }
   }
 }

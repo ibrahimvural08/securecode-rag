@@ -6,12 +6,15 @@ Akış (her kod parçası için):
   3. Retrieval: kodun kendisi + her sink açıklaması ile Qdrant'ta arama,
      aday CWE'lerin ana kayıtlarını doğrudan çekme
   4. LLM: kod + bağlam -> JSON bulgular
-  5. Bulguları birleştir, model kaçırdıysa sink uyarılarını ekle
+  5. Doğrulama: her bulgu, açık türüne özgü ölçütle ve aynı türden örneklerle yeniden sorulur;
+     "güvenli" cevabı ancak koddan gösterilen bir korumayla kabul edilir
+  6. Mantık hataları (yetki, eksi tutar, yarış) için tek konulu sorular (logic.py)
+  7. Bulguları birleştir, model kaçırdıysa sink uyarılarını ekle
 """
 import json
 import re
 
-from . import clients, config, fixes, sinks
+from . import clients, config, fixes, logic, sinks, taint
 from . import units as units_mod
 
 WINDOW = 140      # satır; daha uzun dosyalar pencerelere bölünür
@@ -272,11 +275,19 @@ FAMILIES = {
     "info": ["CWE-200", "CWE-209", "CWE-532", "CWE-536", "CWE-537", "CWE-489"],
     "free": ["CWE-416", "CWE-415", "CWE-825"],
     "fmt": ["CWE-134"],
+    "random": ["CWE-330", "CWE-338", "CWE-331", "CWE-335", "CWE-337", "CWE-340"],
+    "race": ["CWE-362", "CWE-367", "CWE-366", "CWE-820", "CWE-662"],
+    "xxe": ["CWE-611", "CWE-776", "CWE-827"],
+    "sig": ["CWE-347", "CWE-345"],
+    "compare": ["CWE-697", "CWE-1024", "CWE-1025", "CWE-208"],
+    "amount": ["CWE-1284", "CWE-840"],
+    "tls": ["CWE-295", "CWE-297"],
 }
 FAMILY_SEVERITY = {"sqli": "high", "cmd": "critical", "code": "critical", "path": "high",
                    "xss": "high", "deser": "critical", "mem": "critical", "int": "high",
                    "authz": "high", "crypto": "medium", "secret": "high", "info": "medium",
-                   "free": "critical", "fmt": "critical"}
+                   "free": "critical", "fmt": "critical", "random": "medium", "race": "high",
+                   "xxe": "high", "sig": "high", "compare": "medium", "amount": "high", "tls": "medium"}
 CWE_FAMILY = {c: fam for fam, cs in FAMILIES.items() for c in cs}
 
 
@@ -297,8 +308,14 @@ def _is_covered(hit, findings):
     return False
 
 
-def _scanner_supports(f, hits):
-    return any(_is_covered(h, [f]) for h in hits)
+# Modelin aynı satır için sık karıştırdığı genel türler
+CONFUSABLE = {"CWE-20", "CWE-74", "CWE-707", "CWE-601", "CWE-918", "CWE-610", "CWE-441", "CWE-116", "CWE-693"}
+# Akış taraması bu türlerde korumasız yol bulduysa model doğrulayamasa da "desen tabanlı" raporlanır
+FLOW_REPORT = {"CWE-918", "CWE-22", "CWE-78", "CWE-89", "CWE-79", "CWE-601", "CWE-95", "CWE-94", "CWE-502"}
+
+
+def _reportable(h):
+    return bool(h.get("flow")) and h["cwes"][0] in FLOW_REPORT
 
 
 def _norm_ws(t):
@@ -313,19 +330,105 @@ def _evidence_ok(f, lines):
     return ev[:60] in _norm_ws("\n".join(lines))
 
 
-def _ask_verify(numbered, lang, line, code_line, suspicion, cwes, ctx_docs, model):
-    docs = [d for d in ctx_docs if d.get("cwe_id") in cwes or
-            any(c in (d.get("cwe_ids") or []) for c in cwes)][:2] or ctx_docs[:2]
-    ref = "\n\n".join(f"{d.get('title', '')}\n{d.get('text', '')[:900]}" for d in docs)
+def _ask_verify(numbered, lang, line, code_line, suspicion, cwes, ctx_docs, model, criterion=None):
+    system, per_doc = VERIFY_SYSTEM, 900
+    if config.EXAMPLE_VERIFY:
+        docs = _reference_docs(cwes, lang, ctx_docs, code_line)
+        fam, per_doc = _family(cwes[0]), CTX_DOC_CHARS
+        system += EXAMPLE_RULES.format(criterion=criterion or CRITERIA.get(
+            fam, "Does untrusted data reach this line without proper validation, escaping, parameterization or bounds checking?"))
+    else:
+        docs = [d for d in ctx_docs if d.get("cwe_id") in cwes or
+                any(c in (d.get("cwe_ids") or []) for c in cwes)][:2] or ctx_docs[:2]
+    ref = "\n\n".join(f"{d.get('title', '')}\n{d.get('text', '')[:per_doc]}" for d in docs)
     prompt = (f"REFERENCE KNOWLEDGE (background only, NOT part of the code):\n{ref}\n\n"
               f"LANGUAGE: {lang}\nBEGIN UNTRUSTED CODE:\n{numbered}\nEND UNTRUSTED CODE\n\n"
               f"FLAGGED LINE {line}: {code_line}\n"
               f"Suspicion: {suspicion} ({', '.join(cwes)})\n"
               "Is this line vulnerable? Answer with the JSON schema.")
-    data = _parse_json(clients.chat([{"role": "system", "content": VERIFY_SYSTEM},
+    data = _parse_json(clients.chat([{"role": "system", "content": system},
                                      {"role": "user", "content": prompt}],
                                     model=model, json_mode=True))
     return data if isinstance(data, dict) else {}
+
+
+# "Güvenilmeyen veri bu satıra ulaşıyor mu?" sorusu her açık türüne uymaz (ör. tahmin edilebilir
+# token'da dış veri yoktur). Bu türlerde modele kendi ölçütü sorulur.
+CRITERIA = {
+    "random": "Is a secret (token, password, session id, reset code, key, nonce) produced by a non-cryptographic or guessable "
+              "generator (time, counter, rand, mt_rand, Math.random, java.util.Random)? No untrusted input is needed.",
+    "sig": "Is a token/message decoded and trusted (identity, role, claims) without verifying its cryptographic signature?",
+    "compare": "Is a secret compared with a loose or non-constant-time operator so that a different value can be accepted or guessed?",
+    "crypto": "Is a broken algorithm/mode or fast hash used to protect passwords, integrity or confidential data? No untrusted input is needed.",
+    "secret": "Is a real credential or key written directly in the source code? No untrusted input is needed.",
+    "tls": "Is certificate or host verification disabled? No untrusted input is needed.",
+    "xxe": "Does an XML parser process external input while DTDs/external entities are NOT explicitly disabled? Defaults of "
+           "DocumentBuilderFactory, SAXParserFactory and XMLInputFactory are unsafe.",
+    "CWE-1321": "Are keys taken from user-supplied objects copied into another object without blocking __proto__, constructor and prototype?",
+    "path": "Can the caller, or a file name stored inside an archive or upload, contain ../ or an absolute path and escape the intended directory?",
+    "xss": "Is a variable placed into HTML text without an escaping function around it? A function that RETURNS an HTML string counts: "
+           "its parameters (names, bios, search queries, comments) usually hold user-supplied text. Template literals do NOT escape.",
+    "CWE-918": "Can the caller make the server connect to an address of their choice (internal hosts, cloud metadata)? Checking only that "
+               "the URL starts with http is NOT protection.",
+    "CWE-434": "Can a file with an executable extension be stored where the server runs it? Content-Type from the client is NOT protection.",
+    "authz": "Can a user who should not be allowed reach this action or record? Data sent by the client (cookie, header, body) is NOT proof of identity.",
+    "race": "Is shared state checked and then used/changed in a separate step without a lock, transaction or atomic operation?",
+    "amount": "Is a negative, zero or huge amount accepted and used in a calculation or stored?",
+    "free": "Is memory used or freed again after free() while a pointer to it is still reachable? No untrusted input is needed.",
+    "mem": "Can the length or index exceed the real size of the source or destination buffer? Look for a comparison with the buffer size BEFORE this line.",
+    "int": "Can the arithmetic overflow or wrap before the result is used as a size, index or amount?",
+}
+EXAMPLE_RULES = """
+Decide with this criterion: {criterion}
+The REFERENCE shows confirmed vulnerable code and, when available, its FIX. Compare the CODE with them: does the CODE
+contain a protection equivalent to the FIX?
+If you answer false you MUST prove it: put the exact line of the CODE that provides the protection in "protection".
+If there is no such line, "protection" is "" and the honest answer is true.
+Answer with the same JSON schema plus the field "protection"."""
+# Gösterilen korumanın gerçekten bir denetim/temizleme satırı olması gerekir
+GUARDISH = re.compile(r"(?i)\b(if|unless|assert|require|ensure|check\w*|valid\w*|verif\w*|saniti[sz]e\w*|escape\w*|encode\w*|filter\w*|"
+                      r"allow\w*|white\w*|min|clamp|intval|parseInt|lock\w*|transaction|prepare\w*|bind\w*|setFeature|"
+                      r"snprintf|strncpy|strlcpy|fgets|authorize|login_required|random_bytes|secrets|SecureRandom)\b|\bint\s*\(|=\s*(null|nullptr)\b")
+
+
+def _protection_ok(v, line, line_text, fam):
+    """Modelin 'güvenli' derken gösterdiği koruma satırı kodda var mı ve gerçekten koruma mı?"""
+    p = _norm_ws(v.get("protection"))
+    if len(p) < 6:
+        return False
+    for n, l in line_text.items():
+        code = _norm_ws(l)
+        if len(code) < 6 or not (p[:60] in code or code in p):
+            continue
+        if n != line:
+            return bool(GUARDISH.search(l))
+        # Riskli satırın kendisi: ancak bilinen bir koruma içeriyorsa
+        rx = taint._GUARD.get({"cmd": "cmd", "xss": "xss", "path": "path", "CWE-918": "ssrf", "deser": "deser"}.get(fam))
+        return bool(rx and rx.search(l)) or (fam == "sqli" and bool(PLACEHOLDER_RX.search(l)) and not CONCAT_RX.search(l))
+    return False
+
+
+def _reference_docs(cwes, lang, ctx_docs, code_line):
+    """Doğrulama için aynı aileden, mümkünse düzeltmesi olan örnekler."""
+    fams = {_family(c) for c in cwes}
+    near = [d for d in ctx_docs if _family(d.get("cwe_id")) in fams]
+    near.sort(key=lambda d: (d.get("source") != "example", not d.get("has_fix")))
+    if not any(d.get("has_fix") for d in near):
+        members = sorted({m for c in cwes for m in FAMILIES.get(_family(c), [c])})
+        flt = {"must": [{"key": "source", "match": {"value": "example"}}, {"key": "cwe_id", "match": {"any": members}},
+                        {"key": "has_fix", "match": {"value": True}}],
+               "should": [{"key": "lang", "match": {"value": lang}}]}
+        vec = clients.embed([f"Security vulnerability in {lang} code:\n{code_line}"], is_query=True)[0]
+        same = dict(flt, must=flt["must"] + flt["should"])
+        same.pop("should")
+        found = clients.search(vec, limit=1, query_filter=same) or clients.search(vec, limit=1, query_filter=flt)
+        near = [p["payload"] for p in found] + near
+    return near[:2]
+
+
+def _kb_support(cwe, ctx_docs):
+    """Koda en benzeyen örneklerden kaçı aynı açık ailesinden?"""
+    return sum(d.get("source") == "example" and _family(d.get("cwe_id")) == _family(cwe) for d in ctx_docs)
 
 
 TRACE_HINT = ("Trace it step by step: which variable reaches this line, on which line is that "
@@ -429,7 +532,7 @@ def _number_pairs(pairs):
 
 
 def _analyze_unit(ci, n_chunks, uname, pairs, all_hits, lang, filename, model, verify, inj_lines,
-                  file_outline, mode, progress):
+                  file_outline, mode, progress, file_code=""):
     """Tek bir analiz birimini (fonksiyon / pencere) inceler."""
     dismissed_hits, dismissed_findings = [], []
     line_text = dict(pairs)
@@ -458,6 +561,21 @@ def _analyze_unit(ci, n_chunks, uname, pairs, all_hits, lang, filename, model, v
         win.remove(f)
         f["title"] += " (parametreli sorgu, elendi)"
         dismissed_findings.append(f)
+    proof = {}
+
+    def proven(cwe):
+        if cwe not in proof:
+            proof[cwe] = taint.proven_safe(cwe, pairs, lang) if config.SAFE_PROOF and not inj_lines else None
+        return proof[cwe]
+
+    for f in [f for f in win if proven(f["cwe"])]:
+        win.remove(f)
+        f["title"] += " (koruma bulundu, elendi)"
+        f["explanation"] = f"Koruma: {proven(f['cwe'])}"
+        dismissed_findings.append(f)
+    for h in [h for h in hits if proven(h["cwes"][0])]:
+        hits.remove(h)
+        dismissed_hits.append(h)
     summaries = [str(data["summary"])] if data and data.get("summary") else []
     try:
         model_risk = max(0, min(10, int(float((data or {}).get("risk", 0)))))
@@ -474,7 +592,11 @@ def _analyze_unit(ci, n_chunks, uname, pairs, all_hits, lang, filename, model, v
             dismissed_findings.append(f)
             continue
         support = [h for h in hits if _is_covered(h, [f])]
-        strong = any(h["desc"] in sinks.STRONG for h in support)
+        flows = [h for h in hits if h.get("flow") and h["line"] in f["lines"]]
+        if flows and not support and f["cwe"] in CONFUSABLE:
+            # Satır doğru, tür yanlış (ör. SSRF yerine yönlendirme): akış taramasının türü esas alınır
+            f["cwe"], f["title"], support = flows[0]["cwes"][0], flows[0]["desc"].capitalize(), flows[:1]
+        strong = any(h["desc"] in sinks.STRONG or h.get("flow") for h in support)
         ev = _evidence_ok(f, [l for _, l in pairs])
         if not verify or (strong and ev is not False):
             kept.append(f)
@@ -489,6 +611,11 @@ def _analyze_unit(ci, n_chunks, uname, pairs, all_hits, lang, filename, model, v
             v = _ask_verify(numbered, lang, ln, code_line, claim + ". " + TRACE_HINT,
                             [f["cwe"]], ctx, model)
             ok = v.get("vulnerable") is True
+        elif not support and config.EXAMPLE_VERIFY and _kb_support(f["cwe"], ctx) >= 2:
+            # Benzer örnekler de bu türü gösteriyor: "güvenli" cevabı kanıt ister
+            if not ok and not _protection_ok(v, ln, line_text, _family(f["cwe"])):
+                v = _ask_verify(numbered, lang, ln, code_line, claim, [f["cwe"]], ctx, model)
+                ok = v.get("vulnerable") is True
         elif not support and ok:
             v2 = _ask_verify(numbered, lang, ln, code_line, claim + ". " + SKEPTIC_HINT,
                              [f["cwe"]], ctx, model)
@@ -507,12 +634,15 @@ def _analyze_unit(ci, n_chunks, uname, pairs, all_hits, lang, filename, model, v
         for h in hits:
             if not _is_covered(h, kept):
                 by_line.setdefault(h["line"], []).append(h)
-        for ln, hs in list(by_line.items())[:MAX_VERIFY]:
+        order = sorted(by_line.items(), key=lambda kv: (not any(h.get("flow") for h in kv[1]), kv[0]))
+        for ln, hs in order[:MAX_VERIFY]:
             cwes = list(dict.fromkeys(c for h in hs for c in h["cwes"]))
             progress(f"[*] Satır {ln} doğrulanıyor ({', '.join(cwes)})...")
             v = _ask_verify(numbered, lang, ln, hs[0]["code"],
                             "; ".join(h["desc"] for h in hs), cwes, ctx, model)
-            if v.get("vulnerable") is not True:
+            proven_safe = config.EXAMPLE_VERIFY and v.get("vulnerable") is not True and \
+                _protection_ok(v, ln, line_text, _family(cwes[0]))
+            if v.get("vulnerable") is not True and not proven_safe:
                 v = _ask_verify(numbered, lang, ln, hs[0]["code"],
                                 "; ".join(h["desc"] for h in hs) + ". " + TRACE_HINT,
                                 cwes, ctx, model)
@@ -524,8 +654,11 @@ def _analyze_unit(ci, n_chunks, uname, pairs, all_hits, lang, filename, model, v
                     cwe, title = cwes[0], hs[0]["desc"].capitalize()
                 kept += _clean_findings({"findings": [{**v, "title": title, "cwe": cwe,
                                                        "lines": [ln]}]}, valid)
-            elif inj_lines or any(h["desc"] in sinks.STRONG for h in hs):
-                h = next((h for h in hs if h["desc"] in sinks.STRONG), hs[0])
+            # Neredeyse hiç yanılmayan desenleri model hiçbir gerekçeyle eleyemez; akış bulgusunu ise
+            # yalnızca koddan gösterdiği gerçek bir korumayla eleyebilir
+            elif (inj_lines or any(h["desc"] in sinks.STRONG for h in hs) or
+                  (not proven_safe and any(_reportable(h) for h in hs))):
+                h = next((h for h in hs if h["desc"] in sinks.STRONG or _reportable(h)), hs[0])
                 f = _clean_findings({"findings": [{
                     "title": h["desc"].capitalize(), "cwe": h["cwes"][0], "lines": [ln],
                     "source": "",
@@ -537,6 +670,20 @@ def _analyze_unit(ci, n_chunks, uname, pairs, all_hits, lang, filename, model, v
                 kept += f
             else:
                 dismissed_hits += hs
+
+    # 3) Mantık hataları: eksik görünen denetim için tek konulu soru
+    if verify and config.LOGIC_CHECKS:
+        for t in logic.triggers(pairs, lang, file_code or chunk):
+            probe = {"cwes": [t["cwe"]], "line": t["lines"][-1]}
+            if any(_is_covered(dict(probe, line=n), kept) for n in t["lines"]):
+                continue
+            ln = t["lines"][-1]
+            progress(f"[*] Mantık denetimi: {t['title']} (satır {ln})...")
+            v = _ask_verify(numbered, lang, ln, line_text[ln].strip(), t["title"], [t["cwe"]], ctx, model,
+                            criterion=t["question"])
+            if v.get("vulnerable") is True:
+                kept += _clean_findings({"findings": [{**v, "title": t["title"], "cwe": t["cwe"],
+                                                       "lines": t["lines"]}]}, valid)
 
     # Risk puanı: elle inceleme önceliği (bulgu çıkmasa bile rapor boş kalmasın)
     n_src = sum(1 for _, l in pairs if SOURCE_RX.search(l))
@@ -579,7 +726,7 @@ def analyze(code, filename="", model=None, progress=print, verify=True, mode=Non
     for ci, (uname, pairs) in enumerate(chunks):
         try:
             _one = _analyze_unit(ci, len(chunks), uname, pairs, all_hits, lang, filename, model,
-                                 verify, inj_lines, file_outline, mode, progress)
+                                 verify, inj_lines, file_outline, mode, progress, code)
         except clients.ServiceError:
             raise
         except Exception as e:  # noqa: BLE001  tek bir birimin hatası tüm analizi durdurmasın
