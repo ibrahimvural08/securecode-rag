@@ -13,7 +13,6 @@ NAME_RX = re.compile(r"(\w+)\s*\(")
 STR_RX = re.compile(r'"(\\.|[^"\\])*"|\'(\\.|[^\'\\])*\'|`(\\.|[^`\\])*`')
 
 MIN_LINES = 3
-MAX_UNITS = 14
 
 
 def _clean(line, in_block):
@@ -129,7 +128,7 @@ def split_units(code, lang):
     if len(rest) >= 3 and lang in ("python", "php", "javascript", "shell", "ruby", "unknown"):
         units.append({"name": "<top-level>", "start": rest[0], "end": rest[-1], "only": set(rest)})
     units.sort(key=lambda u: u["start"])
-    return units[:MAX_UNITS]
+    return units
 
 
 def outline(code, units, max_chars=1500):

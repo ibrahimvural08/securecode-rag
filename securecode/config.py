@@ -16,6 +16,7 @@ ANALYSIS_MODE = os.getenv("ANALYSIS_MODE", "function")
 # Her geliştirme tek başına kapatılabilir (0): sonuç bozulursa nedeni hızla bulunur
 FLOW_SCAN = os.getenv("FLOW_SCAN", "1") != "0"            # veri akışı taraması + koruma tanıma
 EXAMPLE_VERIFY = os.getenv("EXAMPLE_VERIFY", "1") != "0"  # doğrulamada benzer örnek + koruma kanıtı
+MAX_UNITS = int(os.getenv("MAX_UNITS", "60"))             # dosya başına en çok parça; aşılırsa raporda yazılır
 SAFE_PROOF = os.getenv("SAFE_PROOF", "1") != "0"          # tartışmasız korumada modelin iddiasını ele
 LOGIC_CHECKS = os.getenv("LOGIC_CHECKS", "1") != "0"      # mantık hataları için tek konulu sorular
 REQUEST_TIMEOUT = int(os.getenv("REQUEST_TIMEOUT", "600"))  # CPU yavaş olabilir

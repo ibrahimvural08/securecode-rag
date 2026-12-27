@@ -157,6 +157,10 @@ RULES = [
     # ---- Dilden bağımsız
     ("*", r"(?i)(password|passwd|secret|api_?key|token)\s*[:=]\s*[\"'](?![$%{])[^\"'$]{4,}[\"']",
      ["CWE-798"], "hard-coded credential"),
+    # Kısaltma ve Türkçe adlar: değer boşluksuz olmalı ve alan adı/etiket gibi görünmemeli
+    ("*", r"(?i)(?<![a-z])[$\w]*(pass|pwd|sifre|parola|gizli_?anahtar|private_?key|secret_?key)[\"'\]]*\s*(=>|:=|[:=])(?!=)\s*[\"']"
+          r"(?!\w*(pass|pwd|sifre|parola|required|string|text|input)\w*[\"'])(?=[^\"']*[\d!@#%&*?.-])[^\"'\s$<>{}/\\|]{6,}[\"']",
+     ["CWE-798"], "hard-coded credential"),
     ("*", r"(?i)(mysqli?_connect|new\s+PDO|getConnection|psycopg2\.connect|pymysql\.connect)\s*\([^)]*[\"'][^\"']+[\"']\s*,\s*[\"'][^\"']+[\"']\s*[,)]",
      ["CWE-798"], "hard-coded database credentials"),
     ("*", r"(?i)(SELECT|INSERT|UPDATE|DELETE)\s[^;\n]*[\"']\s*(\+|\.|%)\s*\w",
@@ -214,8 +218,40 @@ def scan(code, lang, line_offset=0):
                 old["flow"] = old["flow"] or h["flow"]
             else:
                 hits.append(h)
+        _narrow_file_url(code, lang, hits, line_offset)
         hits.sort(key=lambda h: h["line"])
     return hits
+
+
+URLISH = re.compile(r"(?i)https?:|\w*(url|uri|link|host|endpoint|webhook|adres|address|curl)\w*")
+
+
+def _narrow_file_url(code, lang, hits, offset):
+    """file_get_contents($x) hem dosya hem adres açabilir: değişkenin geldiği yere bakıp türü belirler."""
+    both = [h for h in hits if h["cwes"] == ["CWE-22", "CWE-918"]]
+    lines = taint.strip_comments(code, lang).split("\n") if both else []
+    for h in both:
+        i = h["line"] - offset - 1
+        m = re.search(r"\(\s*(\$\w+)", lines[i])
+        src = lines[i]
+        for l in reversed(lines[max(0, i - 25):i]):  # en yakın atama
+            if m and re.match(r"\s*" + re.escape(m.group(1)) + r"\s*=(?!=)", l):
+                src = l
+                break
+        local = re.search(r"=\s*(__DIR__|dirname|[\"'](?!https?:)[\w./-]*/)", src)
+        if local or not URLISH.search(src + lines[i]):
+            h["cwes"] = ["CWE-22"]
+        else:
+            h["cwes"], h["desc"] = ["CWE-918"], "server-side request to a URL/host controlled by the user"
+    # Aynı satırdaki aynı türü tek ipucunda topla
+    seen = {}
+    for h in list(hits):
+        k = (h["line"], h["cwes"][0])
+        if k in seen and h["cwes"][0] in ("CWE-22", "CWE-918", "CWE-798"):
+            seen[k]["flow"] = seen[k]["flow"] or h["flow"]
+            hits.remove(h)
+        else:
+            seen.setdefault(k, h)
 
 
 # Koda gömülü, yapay zekâ incelemecisini yönlendirmeye çalışan ifadeler (prompt injection)
