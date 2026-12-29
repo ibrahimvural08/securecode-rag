@@ -1,4 +1,4 @@
-// Express kimlik doğrulama ara katmanı
+// Express authentication middleware
 const jwt = require("jsonwebtoken");
 const SECRET = process.env.JWT_SECRET;
 

@@ -1,4 +1,4 @@
-# Küçük bir ağ yönetim paneli (test örneği)
+# Small network administration panel (test example)
 import os
 import sqlite3
 from flask import Flask, request, send_file

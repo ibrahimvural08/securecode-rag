@@ -4,5 +4,5 @@ cd /d "%~dp0"
 call .venv\Scripts\activate.bat
 python evaluate.py
 echo.
-echo Bitti. Sonuclar eval klasorunde, raporlar reports klasorunde.
+echo Done. Results are in the eval folder, reports in the reports folder.
 pause

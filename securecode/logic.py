@@ -1,8 +1,8 @@
-"""Mantık hataları için tetikleyiciler ve tek konulu sorular.
+"""Triggers and single-topic questions for logic flaws.
 
-Bu açıklarda tehlikeli bir fonksiyon yoktur; sorun eksik bir denetimdir. Küçük model tüm kodu
-birden incelerken bunları atlıyor. Burada önce denetimin eksik göründüğü yer kuralla bulunur,
-sonra modele yalnızca o konu sorulur. Karar modelindir: tetikleyici tek başına bulgu üretmez.
+These vulnerabilities have no dangerous function; the problem is a missing check. A small model
+skips them when it reviews all the code at once. Here a rule first finds where a check seems to be
+missing, then the model is asked only about that. The model decides: a trigger alone is not a finding.
 """
 import re
 
@@ -11,7 +11,7 @@ from . import taint
 OWNER = r"(?i)(user_?id|owner|current_?user|req\.user|created_?by|account_?id|tenant|customer_?id|member_?id|\buid\b|author|ogrenci_?id|kullanici_?id|musteri_?id|uye_?id|sahip)"
 OWNER_CHECK = re.compile(OWNER + r"[\w.()\]\[\"']*\s*(!==?|===?|\.equals|<>)|(!==?|===?)\s*[\w.$\[\"'>-]*" + OWNER[4:]
                          + r"|(?i:authorize|has_?perm|can_?access|is_?owner|check_?access|policy|belongs_?to)")
-# Oturumdaki kullanıcının kimliği
+# Identity of the user in the session
 SESSION_ID = re.compile(r"(?i)\$_SESSION\s*\[|\bsession(\[|\.get|\.\w*id)|current_?user|req\.user|request\.user|Auth::(id|user)|auth\(\)->|principal|\bg\.user|"
                         r"getUserPrincipal|User\.Identity|\bclaims\b")
 FETCH = re.compile(r"(?i)\b(select\b.+\bfrom|update\b.+\bset|delete\s+from)\b.+\bwhere\b.*\b(\w+_)?(id|no)\b\s*=|"
@@ -60,7 +60,7 @@ QUESTIONS = {
 
 
 def triggers(pairs, lang, file_code, head=""):
-    """[{"kind", "lines", "cwe", "title", "question"}] ; pairs = [(satır_no, metin)]."""
+    """[{"kind", "lines", "cwe", "title", "question"}] ; pairs = [(line_no, text)]."""
     clean = taint.strip_comments("\n".join(l for _, l in pairs), lang).split("\n")
     rows = [(n, clean[i] if i < len(clean) else "") for i, (n, _) in enumerate(pairs)]
     text = "\n".join(l for _, l in rows)
@@ -76,7 +76,7 @@ def triggers(pairs, lang, file_code, head=""):
 
     if not external:
         return out
-    # Yetki: yalnızca istekten gelen kimlikle yapılan sorgular (yardımcı fonksiyonlar değil)
+    # Authorization: only queries that use an id taken from the request (not helper functions)
     if (src and src.search(text)) or ROUTE.search(text):
         mine, asked = set(), set()
         for _, l in rows:
@@ -90,8 +90,8 @@ def triggers(pairs, lang, file_code, head=""):
             window = " ".join(x for _, x in rows[max(0, i - 1):i + 5])
             tied = SESSION_ID.search(window) or taint._uses(window, mine)
             owner_col = re.search(OWNER, stmt.replace("WHERE id", ""))
-            # Sahip sütunu istekten gelen bir değerle karşılaştırılıyorsa bu bir denetim değildir
-            if re.search(r"(?i)passw|sifre|parola|\bpwd\b", stmt):  # giriş sorgusu, kayıt erişimi değil
+            # If the owner column is compared with a value taken from the request, that is not a check
+            if re.search(r"(?i)passw|sifre|parola|\bpwd\b", stmt):  # login query, not record access
                 continue
             if FETCH.search(l) and ID_NAME.search(stmt) and not tied and not OWNER_CHECK.search(text) \
                     and (not owner_col or taint._uses(window, asked)):

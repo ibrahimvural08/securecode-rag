@@ -1,5 +1,5 @@
 {
-  "_comment": "Örnek dosyalara bilerek yerleştirilen açıklar (ground truth). evaluate.py bulguları bununla karşılaştırır. Eşleşme: aynı CWE ailesi ve satır farkı en fazla 2.",
+  "_comment": "Vulnerabilities placed in the example files on purpose (ground truth). evaluate.py compares the findings with this. Match: same CWE family and a line difference of at most 2.",
   "c_buffer_overflow.c": [
     {
       "id": "C1",

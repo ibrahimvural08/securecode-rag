@@ -24,7 +24,7 @@
       ],
       "missed": [],
       "false_positives": [
-        "CWE-121 satır [37]: Unbounded Copy"
+        "CWE-121 line [37]: Unbounded Copy"
       ]
     },
     "java_order_service.java": {
@@ -39,7 +39,7 @@
         "J5"
       ],
       "missed": [
-        "J4 XSS via order.note (satır [21])"
+        "J4 XSS via order.note (line [21])"
       ],
       "false_positives": []
     },

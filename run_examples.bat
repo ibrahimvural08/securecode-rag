@@ -4,5 +4,5 @@ cd /d "%~dp0"
 call .venv\Scripts\activate.bat
 python analyze.py examples
 echo.
-echo Bitti. Raporlar reports klasorunde.
+echo Done. The reports are in the reports folder.
 pause

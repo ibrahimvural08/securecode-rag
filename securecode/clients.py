@@ -1,13 +1,13 @@
-"""Ollama ve Qdrant için ince istemciler (sadece `requests`, REST API).
+"""Thin clients for Ollama and Qdrant (only `requests`, REST API).
 
-qdrant-client kütüphanesi kullanılmıyor; böylece aynı kod Open WebUI
-konteynerinin içinde de ek kurulum olmadan çalışır.
+The qdrant-client library is not used, so the same code also runs inside the
+Open WebUI container without any extra installation.
 """
 import requests
 
 from . import config
 
-# nomic-embed-text, doküman ve sorgu için farklı ön ek bekler.
+# nomic-embed-text expects different prefixes for documents and queries.
 DOC_PREFIX = "search_document: "
 QUERY_PREFIX = "search_query: "
 
@@ -18,7 +18,7 @@ class ServiceError(RuntimeError):
 
 # ---------------------------------------------------------------- Ollama
 def embed(texts, is_query=False, model=None):
-    """Metin listesini vektör listesine çevirir."""
+    """Turns a list of texts into a list of vectors."""
     if isinstance(texts, str):
         texts = [texts]
     prefix = QUERY_PREFIX if is_query else DOC_PREFIX
@@ -32,10 +32,10 @@ def embed(texts, is_query=False, model=None):
                           timeout=config.REQUEST_TIMEOUT)
     except requests.ConnectionError as e:
         raise ServiceError(
-            f"Ollama'ya bağlanılamadı ({config.OLLAMA_URL}). Ollama açık mı?") from e
+            f"Could not connect to Ollama ({config.OLLAMA_URL}). Is Ollama running?") from e
     if r.status_code == 404:
         raise ServiceError(
-            f"Embedding modeli bulunamadı. Çalıştır: ollama pull {payload['model']}")
+            f"Embedding model not found. Run: ollama pull {payload['model']}")
     r.raise_for_status()
     return r.json()["embeddings"]
 
@@ -56,10 +56,10 @@ def chat(messages, model=None, json_mode=False, temperature=0.1, num_ctx=None):
                           timeout=config.REQUEST_TIMEOUT)
     except requests.ConnectionError as e:
         raise ServiceError(
-            f"Ollama'ya bağlanılamadı ({config.OLLAMA_URL}). Ollama açık mı?") from e
+            f"Could not connect to Ollama ({config.OLLAMA_URL}). Is Ollama running?") from e
     if r.status_code == 404:
         raise ServiceError(
-            f"Model bulunamadı. Çalıştır: ollama pull {payload['model']}")
+            f"Model not found. Run: ollama pull {payload['model']}")
     r.raise_for_status()
     return r.json()["message"]["content"]
 
@@ -71,8 +71,8 @@ def _q(method, path, **kw):
                              timeout=config.REQUEST_TIMEOUT, **kw)
     except requests.ConnectionError as e:
         raise ServiceError(
-            f"Qdrant'a bağlanılamadı ({config.QDRANT_URL}). "
-            "Docker'da qdrant konteyneri çalışıyor mu?") from e
+            f"Could not connect to Qdrant ({config.QDRANT_URL}). "
+            "Is the qdrant container running in Docker?") from e
     return r
 
 
@@ -90,7 +90,7 @@ def recreate_collection(dim, name=None):
 
 
 def ensure_indexes(name=None):
-    """cwe_id, kaynak ve dil üzerinden doğrudan filtreleme için indeksler."""
+    """Creates indexes for direct filtering by cwe_id, source and language."""
     for field in ("cwe_id", "source", "lang"):
         _q("PUT", f"/collections/{name or config.COLLECTION}/index?wait=true",
            json={"field_name": field, "field_schema": "keyword"}).raise_for_status()
@@ -105,7 +105,7 @@ def upsert(points, name=None):
     r = _q("PUT", f"/collections/{name or config.COLLECTION}/points?wait=true",
            json={"points": points})
     if r.status_code >= 400:
-        raise ServiceError(f"Qdrant upsert hatası: {r.text[:300]}")
+        raise ServiceError(f"Qdrant upsert error: {r.text[:300]}")
 
 
 def search(vector, limit=None, name=None, query_filter=None):
@@ -117,8 +117,8 @@ def search(vector, limit=None, name=None, query_filter=None):
     r = _q("POST", f"/collections/{name}/points/query", json=body)
     if r.status_code == 404 and "Collection" in r.text:
         raise ServiceError(
-            f"'{name}' koleksiyonu yok. Önce ingest.py veya restore_snapshot.py çalıştır.")
-    if r.status_code == 404:  # eski Qdrant sürümü: /points/search
+            f"Collection '{name}' does not exist. Run ingest.py or restore_snapshot.py first.")
+    if r.status_code == 404:  # older Qdrant version: /points/search
         body = {"vector": vector, "limit": limit, "with_payload": True}
         if query_filter:
             body["filter"] = query_filter
@@ -142,7 +142,7 @@ def scroll(name=None, limit=256, offset=None, with_vector=True, query_filter=Non
 
 
 def get_by_cwe(cwe_ids, name=None):
-    """Belirli CWE numaralarının ana kayıtlarını doğrudan getirir."""
+    """Fetches the main records of the given CWE numbers directly."""
     if not cwe_ids:
         return []
     flt = {"must": [{"key": "cwe_id", "match": {"any": list(cwe_ids)}},

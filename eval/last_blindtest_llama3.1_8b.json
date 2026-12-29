@@ -3,7 +3,7 @@
   "mode": "function",
   "model": "llama3.1:8b",
   "embed_model": "nomic-embed-text",
-  "date": "2026-12-27T14:22:15",
+  "date": "2026-12-29T17:20:59",
   "expected": 14,
   "tp": 12,
   "fn": 2,
@@ -21,7 +21,7 @@
       ],
       "missed": [],
       "false_positives": [
-        "CWE-190 satır [25]: Integer Overflow in Allocation Size"
+        "CWE-190 line [25]: Integer Overflow in Allocation Size"
       ]
     },
     "session_cache.c": {
@@ -45,7 +45,7 @@
       ],
       "missed": [],
       "false_positives": [
-        "CWE-79 satır [34]: Untrusted data written to HTML output without encoding"
+        "CWE-79 line [34]: Untrusted data written to HTML output without encoding"
       ]
     },
     "InvoiceImport.java": {
@@ -99,7 +99,7 @@
       "fp": 0,
       "found_ids": [],
       "missed": [
-        "B8 prototype pollution: __proto__ anahtarı engellenmiyor (satır [5, 8, 10, 18])"
+        "B8 prototype pollution: the __proto__ key is not blocked (line [5, 8, 10, 18])"
       ],
       "false_positives": []
     },
@@ -145,7 +145,7 @@
       "fp": 0,
       "found_ids": [],
       "missed": [
-        "B14 IDOR: fatura sahibi kontrol edilmiyor (satır [23, 26])"
+        "B14 IDOR: the invoice owner is not checked (line [23, 26])"
       ],
       "false_positives": []
     },

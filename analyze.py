@@ -1,12 +1,12 @@
-"""Kod dosyasını (veya klasörü) RAG ile güvenlik açığı için analiz eder.
+"""Analyses a source file (or folder) for security vulnerabilities using RAG.
 
-Kullanım:
+Usage:
   python analyze.py examples\\c_buffer_overflow.c
-  python analyze.py hedef_klasor\\               (içindeki tüm kaynak dosyalar)
-  python analyze.py dosya.php --model llama3.1:8b
-  type dosya.c | python analyze.py -            (stdin)
+  python analyze.py target_folder\\              (every source file inside)
+  python analyze.py file.php --model llama3.1:8b
+  type file.c | python analyze.py -             (stdin)
 
-Raporlar reports/ klasörüne .md ve .json olarak da kaydedilir.
+Reports are also saved to reports/ as .md and .json.
 """
 import argparse
 import json
@@ -30,15 +30,15 @@ def iter_files(paths):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="SecureCode-RAG zafiyet analizi")
-    ap.add_argument("paths", nargs="+", help="dosya, klasör veya '-' (stdin)")
-    ap.add_argument("--model", default=None, help=f"Ollama modeli (varsayılan {config.CHAT_MODEL})")
+    ap = argparse.ArgumentParser(description="SecureCode-RAG vulnerability analysis")
+    ap.add_argument("paths", nargs="+", help="file, folder or '-' (stdin)")
+    ap.add_argument("--model", default=None, help=f"Ollama model (default {config.CHAT_MODEL})")
     ap.add_argument("--out", default=os.path.join(config.BASE_DIR, "reports"))
-    ap.add_argument("--json", action="store_true", help="ekrana JSON bas")
+    ap.add_argument("--json", action="store_true", help="print JSON to the screen")
     ap.add_argument("--mode", default=None, choices=["function", "file"],
-                    help="function: her fonksiyon ayrı incelenir (varsayılan), file: dosya tek parça")
+                    help="function: each function is reviewed separately (default), file: whole file at once")
     ap.add_argument("--no-verify", action="store_true",
-                    help="riskli satırları tek tek doğrulama adımını atla (daha hızlı)")
+                    help="skip the per-line verification step (faster)")
     args = ap.parse_args()
 
     os.makedirs(args.out, exist_ok=True)
@@ -50,7 +50,7 @@ def main():
         targets = []
         for f in iter_files(args.paths):
             if os.path.getsize(f) > MAX_FILE_BYTES:
-                print(f"[!] {f} çok büyük, atlandı.")
+                print(f"[!] {f} is too large, skipped.")
                 continue
             with open(f, encoding="utf-8", errors="replace") as fh:
                 targets.append((f, fh.read()))
@@ -65,7 +65,7 @@ def main():
         with open(os.path.join(args.out, base + ".json"), "w", encoding="utf-8") as fh:
             json.dump(rep, fh, ensure_ascii=False, indent=2)
         print("\n" + (json.dumps(rep, ensure_ascii=False, indent=2) if args.json else md))
-        print(f"\n[✓] Rapor kaydedildi: {os.path.join(args.out, base + '.md')}\n")
+        print(f"\n[✓] Report saved: {os.path.join(args.out, base + '.md')}\n")
 
 
 if __name__ == "__main__":

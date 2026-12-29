@@ -1,8 +1,8 @@
-"""Qdrant koleksiyonunu (vektörler + metinler) tek dosyaya aktarır.
+"""Exports the Qdrant collection (vectors + texts) to a single file.
 
-Çıktı: snapshot/security_kb.jsonl.gz
-Bu dosya teslim paketine konur; hoca restore_snapshot.py ile yeniden embed
-etmeden, internetsiz yükler. Qdrant sürümünden bağımsızdır.
+Output: snapshot/security_kb.jsonl.gz
+This file goes into the submission package; restore_snapshot.py loads it offline,
+without embedding again. It does not depend on the Qdrant version.
 """
 import gzip
 import json
@@ -14,7 +14,7 @@ from securecode import clients, config
 
 def main():
     if not clients.collection_exists():
-        print(f"[!] '{config.COLLECTION}' koleksiyonu yok. Önce ingest.py çalıştır.")
+        print(f"[!] Collection '{config.COLLECTION}' does not exist. Run ingest.py first.")
         sys.exit(1)
     os.makedirs(os.path.dirname(config.EXPORT_FILE), exist_ok=True)
     n, offset = 0, None
@@ -28,11 +28,11 @@ def main():
                 f.write(json.dumps({"id": p["id"], "vector": vec, "payload": p["payload"]},
                                    ensure_ascii=False) + "\n")
                 n += 1
-            print(f"\r    {n} kayıt", end="", flush=True)
+            print(f"\r    {n} records", end="", flush=True)
             if offset is None:
                 break
     size = os.path.getsize(config.EXPORT_FILE) / 1e6
-    print(f"\n[✓] {n} kayıt -> {config.EXPORT_FILE} ({size:.1f} MB)")
+    print(f"\n[✓] {n} records -> {config.EXPORT_FILE} ({size:.1f} MB)")
 
 
 if __name__ == "__main__":

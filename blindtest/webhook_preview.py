@@ -1,4 +1,4 @@
-# Webhook URL önizleme servisi
+# Webhook URL preview service
 import urllib.request
 from flask import Flask, request, jsonify
 

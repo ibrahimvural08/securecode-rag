@@ -1,4 +1,4 @@
-/* Basit bir görüntü dosyası yükleyici (test örneği, ayar sırasında kullanılmayan dosya) */
+/* Simple image file loader (test example, a file not used while tuning) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

@@ -1,4 +1,4 @@
-// Fatura XML içe aktarma
+// Invoice XML import
 import java.io.InputStream;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;

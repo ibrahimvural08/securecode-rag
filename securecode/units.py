@@ -1,8 +1,8 @@
-"""Kaynak kodu fonksiyonlara (analiz birimlerine) böler.
+"""Splits source code into functions (units of analysis).
 
-Küçük modeller tüm dosyaya birden bakınca dikkat dağıtıyor. Her fonksiyonu ayrı ayrı,
-dosyanın genel taslağıyla (global tanımlar + diğer fonksiyonların imzaları) birlikte
-incelemek isabeti artırır. Bölme sezgiseldir: tanınmayan yapıda tüm dosya tek birim olur.
+Small models lose focus when they look at a whole file at once. Reviewing each function
+separately, together with an outline of the file (globals + signatures of the other
+functions), improves accuracy. The split is heuristic: unknown structure = one unit per file.
 """
 import re
 
@@ -16,7 +16,7 @@ MIN_LINES = 3
 
 
 def _clean(line, in_block):
-    """Satırdan string ve yorumları atar (parantez/süslü sayımı için)."""
+    """Removes strings and comments from a line (for counting parentheses/braces)."""
     out, i = "", 0
     while i < len(line):
         if in_block:
@@ -43,7 +43,7 @@ def _looks_like_header(text):
         return False
     if re.search(r"\b(function|func|def|fn)\b", t) or "=>" in t:
         return True
-    # C/Java/C#/PHP tarzı: dönüş tipi + ad + parametreler; atama/çağrı değil
+    # C/Java/C#/PHP style: return type + name + parameters; not an assignment or a call
     head = t.split("(", 1)[0].strip()
     if not head or "=" in head or head.endswith((".", "->")):
         return False
@@ -59,7 +59,7 @@ def _brace_units(lines):
     while i < n:
         c = cleaned[i]
         header = c
-        # imza bir sonraki satırlarda süren parantezle bitebilir
+        # the signature may end with a parenthesis on one of the next lines
         j = i
         while "{" not in header and header.count("(") > header.count(")") and j + 1 < n and j - i < 6:
             j += 1
@@ -119,7 +119,7 @@ def split_units(code, lang):
         units = []
     units = [u for u in units if u["end"] - u["start"] + 1 >= MIN_LINES]
 
-    # Fonksiyonların dışında kalan anlamlı kod (PHP betiği, modül seviyesi kod) da bir birimdir
+    # Meaningful code outside functions (PHP script, module-level code) is a unit as well
     covered = set()
     for u in units:
         covered.update(range(u["start"], u["end"] + 1))
@@ -132,7 +132,7 @@ def split_units(code, lang):
 
 
 def outline(code, units, max_chars=1500):
-    """Fonksiyon gövdeleri dışındaki satırlar + fonksiyon imzaları."""
+    """Lines outside function bodies + function signatures."""
     lines = code.splitlines()
     inside = set()
     for u in units:

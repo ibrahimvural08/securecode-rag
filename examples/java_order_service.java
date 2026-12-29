@@ -1,4 +1,4 @@
-// Sipariş servisi (test örneği)
+// Order service (test example)
 import java.io.*;
 import java.sql.*;
 import javax.servlet.http.*;
@@ -18,7 +18,7 @@ public class OrderService extends HttpServlet {
             Statement st = db.createStatement();
             st.executeUpdate("UPDATE accounts SET balance = balance - " + total +
                              " WHERE user_id = '" + req.getParameter("userId") + "'");
-            resp.getWriter().print("<p>Sipariş alındı: " + order.note + "</p>");
+            resp.getWriter().print("<p>Order received: " + order.note + "</p>");
         } catch (Exception e) {
             e.printStackTrace(resp.getWriter());
         }

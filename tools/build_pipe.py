@@ -1,14 +1,14 @@
-"""securecode/ modüllerini tek dosyalık Open WebUI Function'ına (openwebui_pipe.py) gömer.
+"""Embeds the securecode/ modules into a single-file Open WebUI Function (openwebui_pipe.py).
 
-Kullanım:  python tools/build_pipe.py
-securecode/ altında bir değişiklik yaptıysan bunu tekrar çalıştır.
+Usage:  python tools/build_pipe.py
+Run this again after changing anything under securecode/.
 """
 import os
 import pprint
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-AUTHORS = os.getenv("PIPE_AUTHORS", "Takım 20 - Furkan Arık, İbrahim Vural, Mustafa Karçak")
+AUTHORS = os.getenv("PIPE_AUTHORS", "Team 20 - Furkan Arık, İbrahim Vural, Mustafa Karçak")
 
 
 def main():
@@ -25,7 +25,7 @@ def main():
     dst = os.path.join(ROOT, "openwebui_pipe.py")
     with open(dst, "w", encoding="utf-8") as f:
         f.write(out)
-    print(f"[✓] {dst} oluşturuldu ({len(out) / 1024:.0f} KB)")
+    print(f"[✓] {dst} created ({len(out) / 1024:.0f} KB)")
 
 
 if __name__ == "__main__":

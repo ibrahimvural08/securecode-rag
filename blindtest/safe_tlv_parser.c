@@ -1,4 +1,4 @@
-/* Sınır kontrollü TLV ayrıştırıcı (güvenli yazılmış) */
+/* TLV parser with bounds checks (written securely) */
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>

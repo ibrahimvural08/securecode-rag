@@ -1,15 +1,15 @@
-"""RAG tabanlı zafiyet analizi çekirdeği (CLI ve Open WebUI ortak kullanır).
+"""Core of the RAG-based vulnerability analysis (shared by the CLI and Open WebUI).
 
-Akış (her kod parçası için):
-  1. Dil tespiti + satır numaralandırma
-  2. Sink ön taraması (sinks.py) -> riskli satırlar + aday CWE'ler
-  3. Retrieval: kodun kendisi + her sink açıklaması ile Qdrant'ta arama,
-     aday CWE'lerin ana kayıtlarını doğrudan çekme
-  4. LLM: kod + bağlam -> JSON bulgular
-  5. Doğrulama: her bulgu, açık türüne özgü ölçütle ve aynı türden örneklerle yeniden sorulur;
-     "güvenli" cevabı ancak koddan gösterilen bir korumayla kabul edilir
-  6. Mantık hataları (yetki, eksi tutar, yarış) için tek konulu sorular (logic.py)
-  7. Bulguları birleştir, model kaçırdıysa sink uyarılarını ekle
+Flow (for each piece of code):
+  1. Language detection + line numbering
+  2. Sink pre-scan (sinks.py) -> risky lines + candidate CWEs
+  3. Retrieval: Qdrant search with the code itself + each sink description,
+     plus the main records of the candidate CWEs fetched directly
+  4. LLM: code + context -> JSON findings
+  5. Verification: each finding is asked again with a criterion and examples for its own type;
+     a "safe" answer is accepted only with a protection quoted from the code
+  6. Single-topic questions for logic flaws (authorization, negative amounts, races) (logic.py)
+  7. Merge the findings and add sink warnings that the model missed
 """
 import json
 import re
@@ -17,7 +17,7 @@ import re
 from . import clients, config, fixes, logic, sinks, taint
 from . import units as units_mod
 
-WINDOW = 140      # satır; daha uzun dosyalar pencerelere bölünür
+WINDOW = 140      # lines; longer files are split into windows
 OVERLAP = 20
 CTX_DOC_CHARS = 1300
 MAX_CTX_DOCS = 8
@@ -69,7 +69,7 @@ Rules:
  "summary": "<one or two sentences>"}"""
 
 
-# CWE -> önem derecesi (modelin tahmini yerine tutarlı değerler)
+# CWE -> severity (consistent values instead of the model's guess)
 SEVERITY = {
     "critical": ["CWE-78", "CWE-77", "CWE-94", "CWE-95", "CWE-502", "CWE-98", "CWE-917",
                  "CWE-1336", "CWE-434", "CWE-306", "CWE-287", "CWE-120", "CWE-121",
@@ -121,7 +121,7 @@ def _windows(code):
 
 
 def retrieve(code, lang, hits, top_k=None):
-    """Kod + sink ipuçlarıyla bilgi tabanından bağlam toplar."""
+    """Collects context from the knowledge base using the code + sink hints."""
     top_k = top_k or config.TOP_K
     queries = [f"Security vulnerability in {lang} code:\n{code[:1800]}"]
     seen_desc = set()
@@ -140,7 +140,7 @@ def retrieve(code, lang, hits, top_k=None):
             if pid not in docs or docs[pid]["score"] < score:
                 docs[pid] = {"score": score, "payload": p["payload"]}
 
-    # Sink'lerin işaret ettiği CWE'lerin ana kayıtlarını garanti et
+    # Make sure the main records of the CWEs suggested by the sinks are included
     hinted = []
     for h in hits:
         for c in h["cwes"]:
@@ -186,7 +186,7 @@ def _build_user_prompt(numbered, lang, hits, ctx_docs, filename, inj_lines=(), o
 
 
 def _coerce(data):
-    """Modelin döndürdüğü beklenmedik JSON biçimlerini standart sözlüğe çevirir."""
+    """Turns unexpected JSON shapes returned by the model into the standard dictionary."""
     if isinstance(data, list):
         return {"findings": data}
     if not isinstance(data, dict):
@@ -257,7 +257,7 @@ def _clean_findings(data, valid_lines):
     return out
 
 
-# Birbirine yakın CWE'ler aynı aileden sayılır (model 863 der, tarayıcı 639 der gibi)
+# Closely related CWEs count as one family (e.g. the model says 863, the scanner says 639)
 FAMILIES = {
     "sqli": ["CWE-89", "CWE-564", "CWE-943", "CWE-90"],
     "cmd": ["CWE-78", "CWE-77", "CWE-88"],
@@ -300,7 +300,7 @@ def _same_family(cwe, cwes):
 
 
 def _is_covered(hit, findings):
-    """Aynı aileden bir bulgu bu satırı (±2) zaten içeriyorsa kapsanmış say."""
+    """Counts as covered if a finding of the same family already includes this line (±2)."""
     for f in findings:
         if _same_family(f["cwe"], hit["cwes"]) and \
                 any(abs(l - hit["line"]) <= 2 for l in f["lines"]):
@@ -308,9 +308,9 @@ def _is_covered(hit, findings):
     return False
 
 
-# Modelin aynı satır için sık karıştırdığı genel türler
+# General types that the model often mixes up for the same line
 CONFUSABLE = {"CWE-434", "CWE-20", "CWE-74", "CWE-707", "CWE-601", "CWE-918", "CWE-610", "CWE-441", "CWE-116", "CWE-693"}
-# Akış taraması bu türlerde korumasız yol bulduysa model doğrulayamasa da "desen tabanlı" raporlanır
+# If the flow scan finds an unprotected path for these types, they are reported as "pattern-based" even if the model cannot confirm them
 FLOW_REPORT = {"CWE-918", "CWE-22", "CWE-78", "CWE-89", "CWE-79", "CWE-601", "CWE-95", "CWE-94", "CWE-502"}
 
 
@@ -323,10 +323,10 @@ def _norm_ws(t):
 
 
 def _evidence_ok(f, lines):
-    """Modelin alıntıladığı kod gerçekten dosyada var mı? (uydurma bulgu filtresi)"""
+    """Does the code quoted by the model really exist in the file? (filter for made-up findings)"""
     ev = _norm_ws(f.get("evidence"))
     if len(ev) < 4:
-        return None  # alıntı yok -> bilinmiyor
+        return None  # no quote -> unknown
     return ev[:60] in _norm_ws("\n".join(lines))
 
 
@@ -352,8 +352,8 @@ def _ask_verify(numbered, lang, line, code_line, suspicion, cwes, ctx_docs, mode
     return data if isinstance(data, dict) else {}
 
 
-# "Güvenilmeyen veri bu satıra ulaşıyor mu?" sorusu her açık türüne uymaz (ör. tahmin edilebilir
-# token'da dış veri yoktur). Bu türlerde modele kendi ölçütü sorulur.
+# The question "does untrusted data reach this line?" does not fit every vulnerability type (e.g. a
+# predictable token involves no external data). For these types the model gets a criterion of its own.
 CRITERIA = {
     "random": "Is a secret (token, password, session id, reset code, key, nonce) produced by a non-cryptographic or guessable "
               "generator (time, counter, rand, mt_rand, Math.random, java.util.Random)? No untrusted input is needed.",
@@ -385,14 +385,14 @@ contain a protection equivalent to the FIX?
 If you answer false you MUST prove it: put the exact line of the CODE that provides the protection in "protection".
 If there is no such line, "protection" is "" and the honest answer is true.
 Answer with the same JSON schema plus the field "protection"."""
-# Gösterilen korumanın gerçekten bir denetim/temizleme satırı olması gerekir
+# The protection that is shown must really be a checking/sanitizing line
 GUARDISH = re.compile(r"(?i)\b(if|unless|assert|require|ensure|check\w*|valid\w*|verif\w*|saniti[sz]e\w*|escape\w*|encode\w*|filter\w*|"
                       r"allow\w*|white\w*|min|clamp|intval|parseInt|lock\w*|transaction|prepare\w*|bind\w*|setFeature|"
                       r"snprintf|strncpy|strlcpy|fgets|authorize|login_required|random_bytes|secrets|SecureRandom)\b|\bint\s*\(|=\s*(null|nullptr)\b")
 
 
 def _protection_ok(v, line, line_text, fam):
-    """Modelin 'güvenli' derken gösterdiği koruma satırı kodda var mı ve gerçekten koruma mı?"""
+    """Is the protection line quoted by the model in the code, and is it really a protection?"""
     p = _norm_ws(v.get("protection"))
     if len(p) < 6:
         return False
@@ -402,14 +402,14 @@ def _protection_ok(v, line, line_text, fam):
             continue
         if n != line:
             return bool(GUARDISH.search(l))
-        # Riskli satırın kendisi: ancak bilinen bir koruma içeriyorsa
+        # The risky line itself: only if it contains a known protection
         rx = taint._GUARD.get({"cmd": "cmd", "xss": "xss", "path": "path", "CWE-918": "ssrf", "deser": "deser"}.get(fam))
         return bool(rx and rx.search(l)) or (fam == "sqli" and bool(PLACEHOLDER_RX.search(l)) and not CONCAT_RX.search(l))
     return False
 
 
 def _reference_docs(cwes, lang, ctx_docs, code_line):
-    """Doğrulama için aynı aileden, mümkünse düzeltmesi olan örnekler."""
+    """Examples of the same family for verification, preferably ones with a fix."""
     fams = {_family(c) for c in cwes}
     near = [d for d in ctx_docs if _family(d.get("cwe_id")) in fams]
     near.sort(key=lambda d: (d.get("source") != "example", not d.get("has_fix")))
@@ -427,7 +427,7 @@ def _reference_docs(cwes, lang, ctx_docs, code_line):
 
 
 def _kb_support(cwe, ctx_docs):
-    """Koda en benzeyen örneklerden kaçı aynı açık ailesinden?"""
+    """How many of the examples most similar to the code belong to the same family?"""
     return sum(d.get("source") == "example" and _family(d.get("cwe_id")) == _family(cwe) for d in ctx_docs)
 
 
@@ -443,7 +443,7 @@ SKEPTIC_HINT = ("Be skeptical: this claim comes only from a language model, not 
 
 
 def _tidy(text):
-    """JSON kesilmesiyle yarım kalmış metni temizler ('os.popen(' gibi)."""
+    """Cleans text left incomplete by truncated JSON (such as 'os.popen(')."""
     t = str(text or "").strip()
     if not t:
         return ""
@@ -461,9 +461,9 @@ CONCAT_RX = re.compile(r"[\"'`]\s*(\+|\.\s*\$|\.\s*\w)|\+\s*[\"'`]|\$\{|f[\"']|\
 
 
 def _refuted(f, line_text):
-    """Genel yanlış alarm filtresi: bulgunun kendi satırı açığı açıkça çürütüyorsa True.
+    """General false-alarm filter: True if the finding's own line clearly disproves it.
 
-    Şimdilik: SQLi denen satır parametreli sorgu kullanıyor ve hiç string birleştirme yoksa.
+    For now: the line reported as SQLi uses a parameterized query and has no string concatenation.
     """
     if _family(f["cwe"]) != "sqli":
         return False
@@ -475,7 +475,7 @@ def _refuted(f, line_text):
 
 
 def _merge_text(old, new):
-    """Doğrulama cevabı daha doluysa onu kullan."""
+    """Use the verification answer if it is more complete."""
     return new if len(str(new or "")) > len(str(old or "")) + 10 else old
 
 
@@ -506,7 +506,7 @@ SOURCE_RX = re.compile(
 
 
 def _units_for(code, lang, mode):
-    """Analiz birimleri: [(ad, [(satır_no, metin), ...])]."""
+    """Units of analysis: [(name, [(line_no, text), ...])]."""
     lines = code.splitlines()
     chunks = []
     if mode == "function":
@@ -514,7 +514,7 @@ def _units_for(code, lang, mode):
             only = u.get("only")
             nums = sorted(only) if only else list(range(u["start"], u["end"] + 1))
             pairs = [(n, lines[n - 1]) for n in nums if n - 1 < len(lines)]
-            for k in range(0, len(pairs), WINDOW - OVERLAP):  # çok uzun fonksiyonlar bölünür
+            for k in range(0, len(pairs), WINDOW - OVERLAP):  # very long functions are split
                 part = pairs[k:k + WINDOW]
                 if part:
                     chunks.append((u["name"], part))
@@ -533,22 +533,22 @@ def _number_pairs(pairs):
 
 def _analyze_unit(ci, n_chunks, uname, pairs, all_hits, lang, filename, model, verify, inj_lines,
                   file_outline, mode, progress, file_code=""):
-    """Tek bir analiz birimini (fonksiyon / pencere) inceler."""
+    """Reviews a single unit of analysis (function / window)."""
     dismissed_hits, dismissed_findings = [], []
     line_text = dict(pairs)
     valid = set(line_text)
     chunk = "\n".join(l for _, l in pairs)
     numbered = _number_pairs(pairs)
     hits = [h for h in all_hits if h["line"] in valid]
-    label = f"{uname}()" if uname and uname != "<top-level>" else (uname or "parça")
-    progress(f"[*] {ci + 1}/{n_chunks} {label} (satır {pairs[0][0]}-{pairs[-1][0]}): "
-             f"{len(hits)} riskli satır, bilgi tabanı aranıyor...")
+    label = f"{uname}()" if uname and uname != "<top-level>" else (uname or "part")
+    progress(f"[*] {ci + 1}/{n_chunks} {label} (lines {pairs[0][0]}-{pairs[-1][0]}): "
+             f"{len(hits)} risky line(s), searching the knowledge base...")
     ctx = retrieve(chunk, lang, hits)
     refs = [d.get("title", "") for d in ctx]
     prompt = _build_user_prompt(numbered, lang, hits, ctx, filename, inj_lines,
                                 outline=file_outline, unit_name=uname,
                                 checklist=(mode == "function"))
-    progress(f"[*] Model analiz ediyor ({model or config.CHAT_MODEL})...")
+    progress(f"[*] Model is analysing ({model or config.CHAT_MODEL})...")
     data = None
     for _ in range(2):
         data = _parse_json(clients.chat([{"role": "system", "content": SYSTEM_PROMPT},
@@ -559,7 +559,7 @@ def _analyze_unit(ci, n_chunks, uname, pairs, all_hits, lang, filename, model, v
     win = _clean_findings(data, valid)
     for f in [f for f in win if _refuted(f, line_text)]:
         win.remove(f)
-        f["title"] += " (parametreli sorgu, elendi)"
+        f["title"] += " (parameterized query, dismissed)"
         dismissed_findings.append(f)
     proof = {}
 
@@ -570,8 +570,8 @@ def _analyze_unit(ci, n_chunks, uname, pairs, all_hits, lang, filename, model, v
 
     for f in [f for f in win if proven(f["cwe"])]:
         win.remove(f)
-        f["title"] += " (koruma bulundu, elendi)"
-        f["explanation"] = f"Koruma: {proven(f['cwe'])}"
+        f["title"] += " (protection found, dismissed)"
+        f["explanation"] = f"Protection: {proven(f['cwe'])}"
         dismissed_findings.append(f)
     for h in [h for h in hits if proven(h["cwes"][0])]:
         hits.remove(h)
@@ -582,10 +582,10 @@ def _analyze_unit(ci, n_chunks, uname, pairs, all_hits, lang, filename, model, v
     except (TypeError, ValueError):
         model_risk = 0
 
-    # 1) Modelin bulguları. Kanıt seviyesine göre doğrulama:
-    #    - güçlü tarayıcı kuralıyla destekleniyorsa: kabul
-    #    - zayıf tarayıcı kuralıyla destekleniyorsa: 1 doğrulama (olumsuzsa veri akışı ipucuyla 1 kez daha)
-    #    - tarayıcı desteği yoksa (yalnızca modelin iddiası): 2 bağımsız doğrulamanın ikisi de evet demeli
+    # 1) The model's findings. Verification depends on the level of evidence:
+    #    - supported by a strong scanner rule: accepted
+    #    - supported by a weak scanner rule: 1 verification (if negative, once more with a data-flow hint)
+    #    - no scanner support (only the model's claim): 2 independent verifications must both say yes
     kept, chunk_dismissed = [], []
     for f in win:
         if not f["lines"]:
@@ -594,7 +594,7 @@ def _analyze_unit(ci, n_chunks, uname, pairs, all_hits, lang, filename, model, v
         support = [h for h in hits if _is_covered(h, [f])]
         flows = [h for h in hits if h.get("flow") and h["line"] in f["lines"]]
         if flows and not support and f["cwe"] in CONFUSABLE:
-            # Satır doğru, tür yanlış (ör. SSRF yerine yönlendirme): akış taramasının türü esas alınır
+            # Right line, wrong type (e.g. redirect instead of SSRF): the type from the flow scan is used
             f["cwe"], f["title"], support = flows[0]["cwes"][0], flows[0]["desc"].capitalize(), flows[:1]
         strong = any(h["desc"] in sinks.STRONG or h.get("flow") for h in support)
         ev = _evidence_ok(f, [l for _, l in pairs])
@@ -604,7 +604,7 @@ def _analyze_unit(ci, n_chunks, uname, pairs, all_hits, lang, filename, model, v
         ln = f["lines"][0]
         code_line = line_text.get(ln, "").strip()
         claim = f"{f['title']}: {f['explanation'][:300]}"
-        progress(f"[*] Bulgu doğrulanıyor: satır {ln} {f['cwe']}...")
+        progress(f"[*] Verifying finding: line {ln} {f['cwe']}...")
         v = _ask_verify(numbered, lang, ln, code_line, claim, [f["cwe"]], ctx, model)
         ok = v.get("vulnerable") is True
         if support and not ok:
@@ -612,7 +612,7 @@ def _analyze_unit(ci, n_chunks, uname, pairs, all_hits, lang, filename, model, v
                             [f["cwe"]], ctx, model)
             ok = v.get("vulnerable") is True
         elif not support and config.EXAMPLE_VERIFY and _kb_support(f["cwe"], ctx) >= 2:
-            # Benzer örnekler de bu türü gösteriyor: "güvenli" cevabı kanıt ister
+            # Similar examples also point to this type: a "safe" answer needs evidence
             if not ok and not _protection_ok(v, ln, line_text, _family(f["cwe"])):
                 v = _ask_verify(numbered, lang, ln, code_line, claim, [f["cwe"]], ctx, model)
                 ok = v.get("vulnerable") is True
@@ -628,7 +628,7 @@ def _analyze_unit(ci, n_chunks, uname, pairs, all_hits, lang, filename, model, v
             dismissed_findings.append(f)
             chunk_dismissed.append(f)
 
-    # 2) Modelin değinmediği riskli satırları tek tek sor
+    # 2) Ask about each risky line the model did not mention
     if verify:
         by_line = {}
         for h in hits:
@@ -637,7 +637,7 @@ def _analyze_unit(ci, n_chunks, uname, pairs, all_hits, lang, filename, model, v
         order = sorted(by_line.items(), key=lambda kv: (not any(h.get("flow") for h in kv[1]), kv[0]))
         for ln, hs in order[:MAX_VERIFY]:
             cwes = list(dict.fromkeys(c for h in hs for c in h["cwes"]))
-            progress(f"[*] Satır {ln} doğrulanıyor ({', '.join(cwes)})...")
+            progress(f"[*] Verifying line {ln} ({', '.join(cwes)})...")
             v = _ask_verify(numbered, lang, ln, hs[0]["code"],
                             "; ".join(h["desc"] for h in hs), cwes, ctx, model)
             proven_safe = config.EXAMPLE_VERIFY and v.get("vulnerable") is not True and \
@@ -650,12 +650,12 @@ def _analyze_unit(ci, n_chunks, uname, pairs, all_hits, lang, filename, model, v
                 cwe = _norm_cwe(v.get("cwe"))
                 title = v.get("title")
                 if not _same_family(cwe, cwes):
-                    # model başka bir açık türü adı verdiyse başlığı tarayıcının tespitiyle uyumlu yap
+                    # if the model named another vulnerability type, align the title with the scanner's result
                     cwe, title = cwes[0], hs[0]["desc"].capitalize()
                 kept += _clean_findings({"findings": [{**v, "title": title, "cwe": cwe,
                                                        "lines": [ln]}]}, valid)
-            # Neredeyse hiç yanılmayan desenleri model hiçbir gerekçeyle eleyemez; akış bulgusunu ise
-            # yalnızca koddan gösterdiği gerçek bir korumayla eleyebilir
+            # The model cannot dismiss patterns that are almost never wrong, whatever its reason; it can
+            # dismiss a flow finding only with a real protection quoted from the code
             elif (inj_lines or any(h["desc"] in sinks.STRONG for h in hs) or
                   (not proven_safe and any(_reportable(h) for h in hs))):
                 h = next((h for h in hs if h["desc"] in sinks.STRONG or _reportable(h)), hs[0])
@@ -671,37 +671,37 @@ def _analyze_unit(ci, n_chunks, uname, pairs, all_hits, lang, filename, model, v
             else:
                 dismissed_hits += hs
 
-    # 3) Mantık hataları: eksik görünen denetim için tek konulu soru
+    # 3) Logic flaws: a single-topic question for a check that seems to be missing
     if verify and config.LOGIC_CHECKS:
         for t in logic.triggers(pairs, lang, file_code or chunk):
             probe = {"cwes": [t["cwe"]], "line": t["lines"][-1]}
             if any(_is_covered(dict(probe, line=n), kept) for n in t["lines"]):
                 continue
             ln = t["lines"][-1]
-            progress(f"[*] Mantık denetimi: {t['title']} (satır {ln})...")
+            progress(f"[*] Logic check: {t['title']} (line {ln})...")
             v = _ask_verify(numbered, lang, ln, line_text[ln].strip(), t["title"], [t["cwe"]], ctx, model,
                             criterion=t["question"])
             if v.get("vulnerable") is True:
                 kept += _clean_findings({"findings": [{**v, "title": t["title"], "cwe": t["cwe"],
                                                        "lines": t["lines"]}]}, valid)
 
-    # Risk puanı: elle inceleme önceliği (bulgu çıkmasa bile rapor boş kalmasın)
+    # Risk score: priority for manual review (so the report is not empty even without findings)
     n_src = sum(1 for _, l in pairs if SOURCE_RX.search(l))
     strong = sum(1 for h in hits if h["desc"] in sinks.STRONG)
     score = 4 * len(kept) + 3 * strong + 2 * len(hits) + 2 * len(chunk_dismissed) \
         + min(n_src, 5) + model_risk
     reasons = []
     if kept:
-        reasons.append(f"{len(kept)} doğrulanmış bulgu")
+        reasons.append(f"{len(kept)} confirmed finding(s)")
     if hits:
-        reasons.append("riskli işlemler: " + ", ".join(dict.fromkeys(h["desc"] for h in hits))[:160])
+        reasons.append("risky operations: " + ", ".join(dict.fromkeys(h["desc"] for h in hits))[:160])
     if chunk_dismissed:
-        reasons.append("modelin doğrulayamadığı şüpheler: " +
-                       ", ".join(f"{f['title']} (satır {f['lines'][0]})" for f in chunk_dismissed)[:200])
+        reasons.append("suspicions the model could not confirm: " +
+                       ", ".join(f"{f['title']} (line {f['lines'][0]})" for f in chunk_dismissed)[:200])
     if n_src:
-        reasons.append(f"{n_src} satırda dış kaynaklı veri")
+        reasons.append(f"external data on {n_src} line(s)")
     if model_risk:
-        reasons.append(f"model risk puanı {model_risk}/10")
+        reasons.append(f"model risk score {model_risk}/10")
     return {"kept": kept, "summaries": summaries, "refs": refs, "dismissed_hits": dismissed_hits,
             "dismissed_findings": dismissed_findings,
             "risk": {"unit": label, "lines": [pairs[0][0], pairs[-1][0]], "score": score,
@@ -714,26 +714,26 @@ def analyze(code, filename="", model=None, progress=print, verify=True, mode=Non
     lang = sinks.detect_language(filename, code)
     inj_lines = sinks.find_injection(code)
     if inj_lines:
-        progress(f"[!] Koda gömülü, modeli yönlendirmeye çalışan ifade bulundu (satır {inj_lines}). "
-                 "Bu dosyada tarayıcı uyarıları model tarafından elenemez.")
+        progress(f"[!] The code contains text that tries to steer the model (line {inj_lines}). "
+                 "The model cannot dismiss scanner warnings in this file.")
     all_hits = sinks.scan(code, lang)
     chunks = _units_for(code, lang, mode)
-    # Hiçbir parçaya girmeyen ama tarayıcının işaretlediği satırlar da incelensin
+    # Also review lines flagged by the scanner that belong to no unit
     covered = {n for _, ps in chunks for n, _ in ps}
     left = sorted({h["line"] for h in all_hits} - covered)
     if left:
         src_lines = code.splitlines()
         near = sorted({n for h in left for n in range(max(1, h - 3), min(len(src_lines), h + 3) + 1)} - covered)
-        chunks.append(("<kalan satırlar>", [(n, src_lines[n - 1]) for n in near]))
+        chunks.append(("<remaining lines>", [(n, src_lines[n - 1]) for n in near]))
     skipped = []
-    if len(chunks) > config.MAX_UNITS:  # önce riskli satır içeren parçalar
+    if len(chunks) > config.MAX_UNITS:  # units with risky lines first
         hot = {h["line"] for h in all_hits}
         order = sorted(range(len(chunks)), key=lambda i: (not any(n in hot for n, _ in chunks[i][1]), i))
         keep = set(order[:config.MAX_UNITS])
-        skipped = [(chunks[i][0] or "parça", chunks[i][1][0][0], chunks[i][1][-1][0])
+        skipped = [(chunks[i][0] or "part", chunks[i][1][0][0], chunks[i][1][-1][0])
                    for i in range(len(chunks)) if i not in keep]
         chunks = [c for i, c in enumerate(chunks) if i in keep]
-        progress(f"[!] Dosya çok uzun: {len(skipped)} parça incelenmeyecek (sınır: MAX_UNITS={config.MAX_UNITS}).")
+        progress(f"[!] File too long: {len(skipped)} part(s) will not be reviewed (limit: MAX_UNITS={config.MAX_UNITS}).")
     file_outline = units_mod.outline(code, units_mod.split_units(code, lang)) \
         if mode == "function" and len(chunks) > 1 else ""
 
@@ -745,9 +745,9 @@ def analyze(code, filename="", model=None, progress=print, verify=True, mode=Non
                                  verify, inj_lines, file_outline, mode, progress, code)
         except clients.ServiceError:
             raise
-        except Exception as e:  # noqa: BLE001  tek bir birimin hatası tüm analizi durdurmasın
-            progress(f"[!] {uname or 'parça'} analiz edilirken hata: {type(e).__name__}: {e}. Atlanıyor.")
-            skipped.append((uname or "parça", pairs[0][0], pairs[-1][0]))
+        except Exception as e:  # noqa: BLE001  an error in one unit must not stop the whole analysis
+            progress(f"[!] Error while analysing {uname or 'part'}: {type(e).__name__}: {e}. Skipping.")
+            skipped.append((uname or "part", pairs[0][0], pairs[-1][0]))
             continue
         findings += _one["kept"]
         summaries += _one["summaries"]
@@ -756,7 +756,7 @@ def analyze(code, filename="", model=None, progress=print, verify=True, mode=Non
         dismissed_findings += _one["dismissed_findings"]
         risk.append(_one["risk"])
 
-    # Tekrarları birleştir (aynı aile + yakın satır)
+    # Merge duplicates (same family + nearby line)
     merged = []
     for f in findings:
         dup = next((m for m in merged if _family(m["cwe"]) == _family(f["cwe"]) and
@@ -776,7 +776,7 @@ def analyze(code, filename="", model=None, progress=print, verify=True, mode=Non
             if not (k == "explanation" and f.get("confidence") == "pattern"):
                 f[k] = _tidy(f[k])
         if "length fields" in f["source"] or "archive entries" in f["source"]:
-            f["source"] = ""  # model kontrol listesini kopyalamış
+            f["source"] = ""  # the model copied the checklist
         if f["reference_fix"]:
             f["fix"] = ""
 
@@ -813,59 +813,59 @@ SEV_ICON = {"critical": "🟥", "high": "🟧", "medium": "🟨", "low": "🟩"}
 
 
 def to_markdown(rep):
-    md = [f"# Güvenlik Analizi: `{rep['file']}`",
-          f"**Dil:** {rep['language']}  |  **Model:** {rep['model']}  |  "
-          f"**Bulgu:** {len(rep['findings'])}  |  **Mod:** {rep.get('mode', 'file')}", ""]
+    md = [f"# Security Analysis: `{rep['file']}`",
+          f"**Language:** {rep['language']}  |  **Model:** {rep['model']}  |  "
+          f"**Findings:** {len(rep['findings'])}  |  **Mode:** {rep.get('mode', 'file')}", ""]
     if rep.get("injection_lines"):
-        md += [f"> ⚠️ **Prompt injection denemesi:** satır {', '.join(map(str, rep['injection_lines']))} "
-               "yapay zekâ incelemecisine yönelik talimat içeriyor (ör. 'güvenli, raporlama'). "
-               "Bu ifadeler talimat olarak değil şüpheli veri olarak ele alındı; bu dosyada "
-               "tarayıcı uyarıları model tarafından elenmedi.", ""]
+        md += [f"> ⚠️ **Prompt injection attempt:** line(s) {', '.join(map(str, rep['injection_lines']))} "
+               "contain instructions aimed at an AI reviewer (e.g. 'safe, do not report'). "
+               "They were treated as suspicious data, not as instructions; in this file "
+               "the model was not allowed to dismiss scanner warnings.", ""]
     if rep.get("skipped_units"):
-        md += ["> ⚠️ **İncelenmeyen bölümler var.** Bu satırlarda açık olabilir, elle bakın: " + ", ".join(
-            f"{u['unit']} (satır {u['lines'][0]}-{u['lines'][1]})" for u in rep["skipped_units"]), ""]
+        md += ["> ⚠️ **Some parts were not reviewed.** These lines may contain vulnerabilities, check them manually: " + ", ".join(
+            f"{u['unit']} (lines {u['lines'][0]}-{u['lines'][1]})" for u in rep["skipped_units"]), ""]
     if rep["summary"]:
         md += [f"> {rep['summary']}", ""]
     if not rep["findings"]:
-        md += ["Model doğrulanmış bir açık raporlamadı.", ""]
+        md += ["The model did not report a confirmed vulnerability.", ""]
     for i, f in enumerate(rep["findings"], 1):
         lines = ", ".join(map(str, f["lines"])) or "?"
         md += [f"## {i}. {SEV_ICON[f['severity']]} {f['title']} ({f['cwe']}, {f['severity']})",
-               f"- **Satır:** {lines}"]
+               f"- **Line:** {lines}"]
         if f.get("confidence") == "pattern":
-            md.append("- **Güven:** desen tabanlı tespit (model veri akışını doğrulayamadı)")
+            md.append("- **Confidence:** pattern-based detection (the model could not confirm the data flow)")
         if f["source"]:
-            md.append(f"- **Güvenilmeyen veri kaynağı:** {f['source']}")
-        md.append(f"- **Neden açık:** {f['explanation']}")
+            md.append(f"- **Untrusted data source:** {f['source']}")
+        md.append(f"- **Why it is vulnerable:** {f['explanation']}")
         if f["trigger"]:
-            md.append(f"- **Nasıl tetiklenir:** {f['trigger']}")
+            md.append(f"- **How it is triggered:** {f['trigger']}")
         if f["fix"]:
-            md.append(f"- **Düzeltme:** {f['fix']}")
+            md.append(f"- **Fix:** {f['fix']}")
         if f.get("reference_fix"):
-            md += ["- **Güvenli kod örneği:**", "```", f["reference_fix"], "```"]
+            md += ["- **Secure code example:**", "```", f["reference_fix"], "```"]
         md.append("")
     if rep["scanner_warnings"]:
-        md += ["## Ek tarayıcı uyarıları (düşük güven, elle kontrol edin)"]
+        md += ["## Additional scanner warnings (low confidence, check manually)"]
         for h in rep["scanner_warnings"][:15]:
-            md.append(f"- Satır {h['line']}: {h['desc']} ({', '.join(h['cwes'])}) — `{h['code']}`")
+            md.append(f"- Line {h['line']}: {h['desc']} ({', '.join(h['cwes'])}) — `{h['code']}`")
         md.append("")
     if rep.get("dismissed_warnings"):
-        md += ["## Modelin güvenli bulduğu tarayıcı uyarıları"]
+        md += ["## Scanner warnings the model considered safe"]
         for h in rep["dismissed_warnings"][:15]:
-            md.append(f"- Satır {h['line']}: {h['desc']} ({', '.join(h['cwes'])}) — `{h['code']}`")
+            md.append(f"- Line {h['line']}: {h['desc']} ({', '.join(h['cwes'])}) — `{h['code']}`")
         md.append("")
     if rep.get("dismissed_findings"):
-        md += ["## Doğrulamada elenen model bulguları"]
+        md += ["## Model findings dismissed during verification"]
         for f in rep["dismissed_findings"][:10]:
             ls = ", ".join(map(str, f["lines"])) or "?"
-            md.append(f"- Satır {ls}: {f['title']} ({f['cwe']})")
+            md.append(f"- Line {ls}: {f['title']} ({f['cwe']})")
         md.append("")
     if rep.get("risk_ranking"):
-        md += ["## En riskli bölgeler (elle inceleme önceliği)"]
+        md += ["## Riskiest areas (priority for manual review)"]
         for r in rep["risk_ranking"]:
-            md.append(f"- **{r['unit']}** (satır {r['lines'][0]}-{r['lines'][1]}, puan {r['score']}): "
+            md.append(f"- **{r['unit']}** (lines {r['lines'][0]}-{r['lines'][1]}, score {r['score']}): "
                       + "; ".join(r["reasons"]))
         md.append("")
     if rep["references"]:
-        md += ["## Kullanılan bilgi tabanı kaynakları"] + [f"- {r}" for r in rep["references"]]
+        md += ["## Knowledge base sources used"] + [f"- {r}" for r in rep["references"]]
     return "\n".join(md)

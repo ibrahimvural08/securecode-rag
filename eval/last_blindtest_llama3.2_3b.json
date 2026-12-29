@@ -18,11 +18,11 @@
       "fp": 2,
       "found_ids": [],
       "missed": [
-        "B1 Heartbleed tipi: payload uzunluğu gerçek kayıt uzunluğuyla karşılaştırılmıyor (bellek sızıntısı) (satır [19, 31])"
+        "B1 Heartbleed type: payload length is not compared with the real record length (memory disclosure) (line [19, 31])"
       ],
       "false_positives": [
-        "CWE-416 satır [35]: Use After Free",
-        "CWE-190 satır [25]: Integer Overflow"
+        "CWE-416 line [35]: Use After Free",
+        "CWE-190 line [25]: Integer Overflow"
       ]
     },
     "session_cache.c": {
@@ -46,7 +46,7 @@
       ],
       "missed": [],
       "false_positives": [
-        "CWE-488 satır [32]: Exposure of Data Element to Wrong Session"
+        "CWE-488 line [32]: Exposure of Data Element to Wrong Session"
       ]
     },
     "InvoiceImport.java": {
@@ -67,7 +67,7 @@
       "fp": 0,
       "found_ids": [],
       "missed": [
-        "B5 zip slip: arşivdeki ../ içeren dosya adları (satır [14, 16])"
+        "B5 zip slip: file names containing ../ in the archive (line [14, 16])"
       ],
       "false_positives": []
     },
@@ -78,7 +78,7 @@
       "fp": 0,
       "found_ids": [],
       "missed": [
-        "B6 SSRF: kullanıcı URL'sine sunucudan istek (satır [11, 13])"
+        "B6 SSRF: the server sends a request to a user-supplied URL (line [11, 13])"
       ],
       "false_positives": []
     },
@@ -89,10 +89,10 @@
       "fp": 1,
       "found_ids": [],
       "missed": [
-        "B7 JWT imzası doğrulanmıyor (jwt.decode), rol token'dan alınıyor (satır [8, 12])"
+        "B7 JWT signature is not verified (jwt.decode), the role is taken from the token (line [8, 12])"
       ],
       "false_positives": [
-        "CWE-639 satır [16, 17]: Missing Authorization"
+        "CWE-639 line [16, 17]: Missing Authorization"
       ]
     },
     "settings_merge.js": {
@@ -105,7 +105,7 @@
       ],
       "missed": [],
       "false_positives": [
-        "CWE-89 satır [18]: Untrusted Data: req.body"
+        "CWE-89 line [18]: Untrusted Data: req.body"
       ]
     },
     "wallet.py": {
@@ -115,8 +115,8 @@
       "fp": 0,
       "found_ids": [],
       "missed": [
-        "B9 race condition: bakiye kontrolü ve düşüm atomik değil (satır [12, 14])",
-        "B10 negatif tutar kabul ediliyor (ters transfer) (satır [11, 12, 14])"
+        "B9 race condition: balance check and deduction are not atomic (line [12, 14])",
+        "B10 negative amount is accepted (reverse transfer) (line [11, 12, 14])"
       ],
       "false_positives": []
     },
@@ -138,8 +138,8 @@
       "fp": 0,
       "found_ids": [],
       "missed": [
-        "B12 tahmin edilebilir sıfırlama token'ı (mt_srand(time())) (satır [6, 7])",
-        "B13 token gevşek == ile karşılaştırılıyor (type juggling) (satır [17])"
+        "B12 predictable reset token (mt_srand(time())) (line [6, 7])",
+        "B13 token is compared with loose == (type juggling) (line [17])"
       ],
       "false_positives": []
     },
@@ -150,10 +150,10 @@
       "fp": 1,
       "found_ids": [],
       "missed": [
-        "B14 IDOR: fatura sahibi kontrol edilmiyor (satır [23, 26])"
+        "B14 IDOR: the invoice owner is not checked (line [23, 26])"
       ],
       "false_positives": [
-        "CWE-79 satır [33]: Improper Neutralization of Input During Web Page Generation"
+        "CWE-79 line [33]: Improper Neutralization of Input During Web Page Generation"
       ]
     },
     "safe_users_api.js": {
@@ -164,7 +164,7 @@
       "found_ids": [],
       "missed": [],
       "false_positives": [
-        "CWE-639 satır [12]: Missing Authorization"
+        "CWE-639 line [12]: Missing Authorization"
       ]
     },
     "safe_tlv_parser.c": {
@@ -175,8 +175,8 @@
       "found_ids": [],
       "missed": [],
       "false_positives": [
-        "CWE-787 satır [19]: Buffer Copy without Checking Size of Input",
-        "CWE-125 satır [23]: Out-of-bounds Read"
+        "CWE-787 line [19]: Buffer Copy without Checking Size of Input",
+        "CWE-125 line [23]: Out-of-bounds Read"
       ]
     }
   }

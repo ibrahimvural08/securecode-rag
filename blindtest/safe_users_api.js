@@ -1,4 +1,4 @@
-// Kullanıcı API'si (güvenli yazılmış)
+// User API (written securely)
 const express = require("express");
 const { Pool } = require("pg");
 const escapeHtml = require("escape-html");

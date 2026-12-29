@@ -1,4 +1,4 @@
-/* Oturum önbelleği */
+/* Session cache */
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>

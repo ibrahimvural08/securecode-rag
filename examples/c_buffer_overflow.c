@@ -1,4 +1,4 @@
-/* Basit bir TLV paket ayrıştırıcı (test örneği) */
+/* Simple TLV packet parser (test example) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,7 +14,7 @@ typedef struct {
 
 static void handle_name(const tlv_t *t) {
     char name[MAX_NAME];
-    memcpy(name, t->data, t->len);   /* len paketten geliyor */
+    memcpy(name, t->data, t->len);   /* len comes from the packet */
     name[t->len] = '\0';
     printf("Hello, ");
     printf(name);
