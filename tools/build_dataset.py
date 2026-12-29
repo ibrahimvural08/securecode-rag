@@ -1,22 +1,22 @@
-"""Zafiyetli/düzeltilmiş kod örneklerinden oluşan veri setini üretir.
+"""Builds the dataset of vulnerable/fixed code examples.
 
-Farklı biçimdeki kaynakları tek şemaya indirger, süzer, CWE etiketler, tekrarları atar ve
-dengeler. Çıktı: kb/examples/*.jsonl.gz + kb/DATASET.md (kalite raporu).
+Converts sources in different formats to one schema, filters them, assigns CWE labels, removes
+duplicates and balances the result. Output: kb/examples/*.jsonl.gz + kb/DATASET.md (quality report).
 
-Ham kaynaklar repoya konmaz (CVEfixes tek başına 1,2 GB). Beklenen klasör düzeni:
+The raw sources are not in the repo (CVEfixes alone is 1.2 GB). Expected folder layout:
   RAW/cvefixes/*.parquet          huggingface.co/datasets/hitoshura25/cvefixes
   RAW/codeql/repo/                github.com/github/codeql
   RAW/dpo/dpo.json                huggingface.co/datasets/CyberNative/Code_Vulnerability_Security_DPO
   RAW/git/gosec, RAW/git/psalm    github.com/securego/gosec, github.com/vimeo/psalm
-  RAW/gosecmeta/issue.go          gosec/issue/issue.go (kural -> CWE eşlemesi)
+  RAW/gosecmeta/issue.go          gosec/issue/issue.go (rule -> CWE mapping)
   RAW/fsb/messages.xml            github.com/find-sec-bugs/find-sec-bugs
   RAW/scp/*.jsonl                 huggingface.co/datasets/ismailtasdelen/SecureCodePairs
 
-Kullanım:  python tools/build_dataset.py RAW            (pyarrow gerekir, sadece bu araç için)
+Usage:  python tools/build_dataset.py RAW            (needs pyarrow, only for this tool)
 
-Şema: key, source, origin, lang, cwe_id, cve, title, why, vulnerable, fixed
-Test setleri (examples/, blindtest/) ve DPO v2 bilerek KULLANILMAZ: sınav soruları ders
-notuna karışmasın diye.
+Schema: key, source, origin, lang, cwe_id, cve, title, why, vulnerable, fixed
+The test sets (examples/, blindtest/) and DPO v2 are deliberately NOT used, so that the exam
+questions do not leak into the study notes.
 """
 import ast
 import collections
@@ -38,14 +38,14 @@ from securecode import sinks  # noqa: E402
 LANGS = {"c", "cpp", "python", "php", "java", "javascript", "csharp", "go", "ruby", "rust", "shell"}
 LANG_ALIAS = {"c++": "cpp", "c#": "csharp", "kotlin": "java", "typescript": "javascript",
               "node.js": "javascript", "bash": "shell", "jsp": "java"}
-# MITRE'nin kategori (zafiyet değil) ya da bilgi taşımayan kayıtları
+# MITRE entries that are categories (not weaknesses) or carry no information
 VAGUE = {"CWE-264", "CWE-399", "CWE-189", "CWE-254", "CWE-310", "CWE-19", "CWE-17", "CWE-16",
          "CWE-255", "CWE-275", "CWE-388", "CWE-361", "CWE-320", "CWE-1", "CWE-18", "CWE-21"}
-MAX_CODE = 2200       # tek bir kod parçası için karakter sınırı
+MAX_CODE = 2200       # character limit for one piece of code
 MAX_LINES = 60
-# Aynı dil + CWE için kaynak başına üst sınır: benzer örnekler çeşitliliği boğmasın
+# Upper limit per source for the same language + CWE, so similar examples do not drown out variety
 CAP_CWE_LANG = {"cvefixes": 100, "gosec": 30, "dpo": 25}
-CAP_REPO = 25         # tek projeden en fazla örnek
+CAP_REPO = 25         # maximum examples from one project
 
 DROPS = collections.Counter()
 
@@ -62,7 +62,7 @@ def cwe(x):
 
 
 def squash(t):
-    """Yorum ve boşluklardan arındırılmış kod: tekrar ve anlamsız değişiklik kontrolü için."""
+    """Code without comments and whitespace: used to detect duplicates and meaningless changes."""
     t = re.sub(r"/\*.*?\*/", "", t or "", flags=re.S)
     t = re.sub(r"(?m)(^|\s)(//|#(?!include|define|if|else|endif)).*$", "", t)
     return re.sub(r"\s+", "", t)
@@ -89,11 +89,11 @@ SKIP_PATH = re.compile(r"(?i)(^|/)(tests?|specs?|__tests__|testing|testdata|fixt
 TRIVIAL = re.compile(r"^\s*(//.*|#(?!\s*(if|define)).*|/?\*.*|import\b.*|from\s+\S+\s+import\b.*|using\s+[\w.]+;|"
                      r"use\s+[\w\\:{}, ]+;|(?!return|delete|throw|break|goto|continue)[A-Za-z_]\w*[\w\s*&]*\s\**\w+;|require_once\b.*|.*version.{0,5}[=:].*|[{}()\[\];,\s]*)$", re.I)
 
-# Tek başına sabit atama da açığı kapatan satır değildir (gizli bilgi/ayar satırları hariç)
+# A plain constant assignment does not fix a vulnerability either (except secret/setting lines)
 LITERAL = re.compile(r"^\s*(?!.*(?i:pass|secret|key|token|debug|verif|secure|allow))"
                      r"([A-Za-z_][\w\s*]*\s)?\*?\$?\w+\s*:?=\s*([\"'][^\"']*[\"']|-?\d+|NULL|null|None|nil|true|false|\[\]|\{\})\s*[;,]?\s*$")
 
-# Belirsiz ya da çok genel CWE'ler: açıklama tek bir açık türünü adıyla söylüyorsa ona bağlanır
+# Vague or very general CWEs: if the description names exactly one vulnerability type, use that one
 GENERIC = VAGUE | {"CWE-707", "CWE-74", "CWE-20", "CWE-664", "CWE-693", "CWE-703", "CWE-697", "CWE-94"}
 NAMED = [(re.compile(rx, re.I), f"CWE-{c}") for rx, c in [
     (r"cross[- ]?site scripting|\bXSS\b", 79), (r"sql injection|\bSQLi\b", 89),
@@ -110,7 +110,7 @@ NAMED = [(re.compile(rx, re.I), f"CWE-{c}") for rx, c in [
 
 
 def refine(cid, desc):
-    """Belirsiz CWE'yi açıklamadan netleştirir; birden çok tür geçiyorsa dokunmaz."""
+    """Resolves a vague CWE from the description; leaves it alone if several types are mentioned."""
     known = cwe(cid) if (cid or "").startswith("CWE-") else None
     if known and known not in GENERIC:
         return known
@@ -119,7 +119,7 @@ def refine(cid, desc):
 
 
 def parse_diff(diff):
-    """[(yol, fonksiyon_başlığı, [(işaret, satır), ...])] döndürür."""
+    """Returns [(path, function_header, [(mark, line), ...])]."""
     out, path, cur = [], None, None
     for l in diff.splitlines():
         if l.startswith("diff --git"):
@@ -139,7 +139,7 @@ def parse_diff(diff):
 
 
 def window(rows, pad=9):
-    """Değişen satırların çevresini alır; fonksiyon uzunsa ilgisiz gövdeyi atar."""
+    """Takes the surroundings of the changed lines; drops unrelated body if the function is long."""
     ch = [i for i, (s, _) in enumerate(rows) if s != " "]
     a, b = max(0, ch[0] - pad), min(len(rows), ch[-1] + pad + 1)
     return rows[a:b]
@@ -162,13 +162,13 @@ def load_cvefixes(raw):
             desc = cve_text(r["cve_description"])
             cid = refine(r["cwe_id"], desc)
             if cid != r["cwe_id"] and cid:
-                DROPS["(bilgi) cve: CWE açıklamadan netleştirildi"] += 1
+                DROPS["(info) cve: CWE resolved from description"] += 1
             if not cid:
-                DROPS["cve: CWE belirsiz"] += 1
+                DROPS["cve: vague CWE"] += 1
                 continue
             hunks, diff = [], r["diff_with_context"] or ""
             if len(diff) > 150_000:
-                DROPS["cve: dağınık commit"] += 1
+                DROPS["cve: scattered commit"] += 1
                 continue
             for path, head, rows in parse_diff(diff):
                 lang = sinks.EXT_LANG.get(os.path.splitext(path or "")[1].lower())
@@ -178,22 +178,22 @@ def load_cvefixes(raw):
                 if real:
                     hunks.append((path, head, rows, lang, len(real)))
             if not hunks:
-                DROPS["cve: kod değişikliği yok"] += 1
+                DROPS["cve: no code change"] += 1
                 continue
-            # Dağınık commit'lerde hangi parçanın açığı kapattığı belli değildir
+            # In scattered commits it is unclear which part fixed the vulnerability
             if len(hunks) > 4 or len({h[0] for h in hunks}) > 2:
-                DROPS["cve: dağınık commit"] += 1
+                DROPS["cve: scattered commit"] += 1
                 continue
             if len(desc) < 40 or desc.startswith("**"):
-                DROPS["cve: açıklama yok"] += 1
+                DROPS["cve: no description"] += 1
                 continue
 
-            def relevance(h):  # açıklamada adı geçen dosya/fonksiyon önce gelir
+            def relevance(h):  # files/functions named in the description come first
                 words = set(re.findall(r"\w{4,}", h[1] + " " + os.path.basename(h[0])))
                 return (-sum(w in desc for w in words), h[4])
             for path, head, rows, lang, n in sorted(hunks, key=relevance)[:2]:
                 if n > 25:
-                    DROPS["cve: çok büyük değişiklik"] += 1
+                    DROPS["cve: change too large"] += 1
                     continue
                 w = window(rows)
                 bad = "\n".join(t for s, t in w if s != "+")
@@ -217,7 +217,7 @@ def flat(el):
 
 
 def qhelp_parts(path, depth=0):
-    """(overview, recommendation, [örnek kod]) ; <include> dosyalarını izler."""
+    """(overview, recommendation, [sample code]) ; follows <include> files."""
     ov, recm, samples = "", "", []
     try:
         root = ET.fromstring(re.sub(r"<!DOCTYPE.*?>", "", open(path, encoding="utf-8").read(), flags=re.S))
@@ -245,7 +245,7 @@ def qhelp_parts(path, depth=0):
 
 
 def split_marked(code):
-    """Tek dosyada BAD ve GOOD bölümleri varsa ayırır."""
+    """Splits a single file that has BAD and GOOD sections."""
     parts = re.split(r"(?mi)^(?=[ \t]*(?://|#|/\*+|\*)\s*(?:BAD|GOOD|WRONG|CORRECT)\b)", code)
     if len(parts) < 2:
         return None
@@ -265,7 +265,7 @@ def load_codeql(raw):
         meta = open(ql, encoding="utf-8").read()[:3000]
         cwes = [cwe(c) for c in re.findall(r"external/cwe/cwe-(\d+)", meta)]
         if not cwes:
-            DROPS["codeql: CWE yok"] += 1
+            DROPS["codeql: no CWE"] += 1
             continue
         name = re.search(r"@name (.+)", meta)
         ov, recm, samples = qhelp_parts(q)
@@ -290,9 +290,9 @@ def load_codeql(raw):
                       f"github/codeql {rel}")
 
 
-# ------------------------------------------------------------------ MITRE CWE örnekleri
+# ------------------------------------------------------------------ MITRE CWE examples
 def xcode(el):
-    """CWE XML'indeki kodu girintileriyle düz metne çevirir."""
+    """Converts code in the CWE XML to plain text, keeping the indentation."""
     out = [""]
 
     def add(t, ind):
@@ -340,8 +340,8 @@ def load_cwe(_raw):
                         body.append(flat(c))
                 for lang, codes in bad.items():
                     for i, code in enumerate(codes):
-                        if lang == "python" and not parses(code):  # XML girintiyi kaybetmiş
-                            DROPS["mitre: bozuk girinti"] += 1
+                        if lang == "python" and not parses(code):  # the XML lost the indentation
+                            DROPS["mitre: broken indentation"] += 1
                             continue
                         g = good.get(lang, [])
                         yield rec("mitre", lang, f"CWE-{w.get('ID')}", w.get("Name"), " ".join(body), code,
@@ -366,7 +366,7 @@ def load_gosec(raw):
         m = re.search(r"//\s*SampleCode\w+\s*[-:]?\s*(.+)", text)
         title = m.group(1).strip() if m and not re.fullmatch(r"G\d+", m.group(1).strip()) else ""
         if rule not in rule_cwe:
-            DROPS["gosec: CWE yok"] += 1
+            DROPS["gosec: no CWE"] += 1
             continue
         blocks = [(c, int(n)) for c, n in re.findall(r"\{\[\]string\{\s*`([^`]*)`\s*,?\s*\},\s*(\d+),", text)]
         safe = [c for c, n in blocks if n == 0]
@@ -374,8 +374,8 @@ def load_gosec(raw):
             if n == 0:
                 continue
             best = max(safe, key=lambda s: difflib.SequenceMatcher(None, code, s).ratio(), default="")
-            # gosec'te "0 bulgu" güvenli demek değildir: aracın kaçırdığı açıklar da böyle test edilir.
-            # Yalnızca açıkça güvenli diye işaretlenmiş yakın örnek düzeltme sayılır.
+            # In gosec "0 findings" does not mean safe: vulnerabilities the tool misses are tested this way too.
+            # Only a nearby example clearly marked as safe counts as a fix.
             if best and (difflib.SequenceMatcher(None, code, best).ratio() < 0.6
                          or not re.search(r"(?i)//.*\b(safe|secure|fixed|valid|no issue)\b", best)
                          or re.search(r"(?i)//.*\b(not|un|in)[ -]?(safe|secure)|false negative|limitation", best)):
@@ -437,14 +437,14 @@ def load_scp(raw):
                       f"SecureCodePairs {r['id']}")
 
 
-# ------------------------------------------------------------------ DPO v1 (yapay üretim: sıkı süzgeç)
-# Elle okunan örneklemde "chosen" (düzeltilmiş) kodların bir kısmı bozuk ya da hâlâ açık çıktı.
-# Bu yüzden: (1) zafiyetli kodda açığın kanıtı aranır, (2) düzeltme ancak güvenli bir yapı
-# içeriyor, açık deseni taşımıyor ve metin bozulması yoksa alınır; yoksa kayıt düzeltmesiz kalır.
+# ------------------------------------------------------------------ DPO v1 (synthetic: strict filter)
+# In a sample read by hand, some of the "chosen" (fixed) codes were broken or still vulnerable.
+# Therefore: (1) evidence of the vulnerability is required in the vulnerable code, (2) a fix is taken only
+# if it contains a safe construct, lacks the vulnerable pattern and is not corrupted; otherwise the record stays without a fix.
 CONCAT = r"[\"'`]\s*(\+|\.|%|&|<<)\s*[\w$(@]|#\{|\$\{|\{\w+\}|[\"'][^\"'\n]*\$\w|\.format\s*\(|[Ss]printf"
 SQL = r"(?i)\b(select\s.+\sfrom|insert\s+into|update\s.+\sset|delete\s+from)\b"
 MEM = {"c", "cpp"}
-# (açıklama ifadesi, CWE, diller, zafiyetli kodda hepsi aranan kanıtlar, düzeltmede aranan güvenli yapı)
+# (description pattern, CWE, languages, evidence all required in the vulnerable code, safe construct required in the fix)
 DPO_RULES = [
     (r"sql injection", 89, None, [SQL, CONCAT],
      r"(?i)prepare|bind|SqlParameter|Parameters\.Add|\?|@\w+|\$\d|%s|setString|sanitize_sql"),
@@ -490,7 +490,7 @@ DPO_RULES = [
 ]
 DPO_RULES = [(re.compile(a, re.I), c, ls, [re.compile(e) for e in ev], re.compile(ok))
              for a, c, ls, ev, ok in DPO_RULES]
-# Üretim hatası: kod satırının sonuna karışmış düzyazı ("connection.Open();Bs", "...; developer.")
+# Generation error: prose mixed into the end of a code line ("connection.Open();Bs", "...; developer.")
 GARBLE = re.compile(r"(?m)[;{})]\s*(?!//|#|/\*|\*|--)[A-Za-z][A-Za-z' ]*\.?[ \t]*$")
 GARBLE_OK = re.compile(r"[;{})]\s*(end|do|else|then|return|try|finally|break|in|of|and|or|not|is|as|async|from|"
                        r"throws \w+|const|noexcept|override|catch|error|string|bool|int)\s*$")
@@ -515,36 +515,36 @@ def load_dpo(raw):
         r = json.loads(l)
         lang = norm_lang(r["lang"])
         if not lang:
-            DROPS["dpo: dil kapsam dışı"] += 1
+            DROPS["dpo: language out of scope"] += 1
             continue
         bad, good = fence(r["rejected"]), fence(r["chosen"])
         hit = next((x for x in DPO_RULES if x[0].search(r["vulnerability"]) and (not x[2] or lang in x[2])), None)
         if not hit:
-            DROPS["dpo: CWE çıkarılamadı"] += 1
+            DROPS["dpo: CWE could not be derived"] += 1
             continue
         _, c, _, ev, ok = hit
         if not all(e.search(bad) for e in ev) or (c == 89 and not any(
                 SQL_LINE.search(x) and re.search(CONCAT, x) for x in bad.splitlines())):
-            DROPS["dpo: kodda kanıt yok"] += 1
+            DROPS["dpo: no evidence in the code"] += 1
             continue
         if not balanced(bad) or garbled(bad) or (lang == "python" and not parses(bad)):
-            DROPS["dpo: bozuk kod"] += 1
+            DROPS["dpo: broken code"] += 1
             continue
         proven = (ok.search(good) and not ok.search(bad) and balanced(good) and not garbled(good)
                   and (lang != "python" or parses(good))
                   and (len(ev) == 1 and not ev[0].search(good) or len(ev) > 1))
-        if c == 89 and proven:  # düzeltmede hâlâ birleştirilmiş sorgu varsa kanıt sayma
+        if c == 89 and proven:  # a query that is still concatenated in the fix does not count as evidence
             proven = not any(SQL_LINE.search(x) and re.search(CONCAT, x) for x in good.splitlines())
         if not proven:
-            DROPS["dpo: düzeltme kanıtlanamadı (yalnız zafiyetli kod alındı)"] += 1
+            DROPS["dpo: fix could not be proven (only the vulnerable code was kept)"] += 1
         yield rec("dpo", lang, f"CWE-{c}", r["vulnerability"], r["vulnerability"], bad, good if proven else "",
                   f"CyberNative DPO #{i}")
 
 
 SQL_LINE = re.compile(SQL)
 
-# ------------------------------------------------------------------ ortak süzgeç
-# Öncelik sırası: tekrar ve kota durumunda önce gelen kaynak kalır
+# ------------------------------------------------------------------ shared filter
+# Priority order: for duplicates and quotas, the source listed first wins
 LOADERS = [("codeql", load_codeql), ("mitre", load_cwe), ("findsecbugs", load_fsb), ("psalm", load_psalm),
            ("gosec", load_gosec), ("securecodepairs", load_scp), ("cvefixes", load_cvefixes), ("dpo", load_dpo)]
 
@@ -566,17 +566,17 @@ def shingles(code, k=5):
 def valid(r, names):
     v = r["vulnerable"]
     if not r["cwe_id"] or r["cwe_id"] in VAGUE or r["cwe_id"] not in names:
-        return "CWE geçersiz"
+        return "invalid CWE"
     if len(squash(v)) < 25:
-        return "kod çok kısa"
+        return "code too short"
     if len(v) > MAX_CODE or v.count("\n") + 1 > MAX_LINES:
-        return "kod çok uzun"
+        return "code too long"
     if r["fixed"] and squash(r["fixed"]) == squash(v):
-        return "düzeltme yalnızca yorum/boşluk"
+        return "fix changes only comments/whitespace"
     if any(sinks.INJECTION_RX.search(r[k]) for k in ("why", "vulnerable", "fixed")):
-        return "yapay zekâya talimat içeriyor"
+        return "contains instructions to an AI"
     if max(map(len, v.splitlines())) > 400:
-        return "sıkıştırılmış kod"
+        return "minified code"
     return None
 
 
@@ -608,23 +608,23 @@ def main():
                 DROPS[f"{src}: {why}"] += 1
                 continue
             items.append(r)
-        # Küçük ve odaklı düzeltmeler önce: kota dolarsa büyükler elenir
+        # Small, focused fixes first: if the quota fills up, the large ones are dropped
         items.sort(key=lambda r: (r.get("_rank", 0), len(r["vulnerable"])))
         for r in items:
             h = hashlib.sha1((r["lang"] + squash(r["vulnerable"])).encode()).hexdigest()
             sh = shingles(r["vulnerable"])
             if h in seen:
-                DROPS[f"{src}: tekrar"] += 1
+                DROPS[f"{src}: duplicate"] += 1
                 continue
             if len(sh & tests) > 0.3 * len(sh):
-                DROPS[f"{src}: test setiyle örtüşüyor"] += 1
+                DROPS[f"{src}: overlaps with the test sets"] += 1
                 continue
             k = (r["lang"], r["cwe_id"])
             if per[(src, *k)] >= CAP_CWE_LANG.get(src, 10**9):
-                DROPS[f"{src}: dil+CWE kotası dolu"] += 1
+                DROPS[f"{src}: language+CWE quota full"] += 1
                 continue
             if r.get("_repo") and repo[r["_repo"]] >= CAP_REPO:
-                DROPS[f"{src}: proje kotası dolu"] += 1
+                DROPS[f"{src}: project quota full"] += 1
                 continue
             seen.add(h)
             per[(src, *k)] += 1
@@ -639,7 +639,7 @@ def main():
     out = os.path.join(ROOT, "kb", "examples")
     os.makedirs(out, exist_ok=True)
     for src, rows in final.items():
-        # mtime=0: içerik değişmedikçe git farkı oluşmasın
+        # mtime=0: no git diff unless the content changes
         with open(os.path.join(out, f"{src}.jsonl.gz"), "wb") as fh, \
                 gzip.GzipFile(fileobj=fh, mode="wb", mtime=0, filename="") as gz:
             for r in rows:
@@ -648,14 +648,14 @@ def main():
 
 
 SRC_INFO = {
-    "cvefixes": ("CVEfixes (gerçek CVE düzeltme commit'leri)", "Apache-2.0 / CC BY 4.0; kod kendi projesinin lisansında"),
-    "codeql": ("GitHub CodeQL sorgu belgeleri", "MIT"),
-    "mitre": ("MITRE CWE örnek kodları", "CWE Terms of Use"),
+    "cvefixes": ("CVEfixes (fix commits of real CVEs)", "Apache-2.0 / CC BY 4.0; code under its own project's license"),
+    "codeql": ("GitHub CodeQL query documentation", "MIT"),
+    "mitre": ("MITRE CWE example code", "CWE Terms of Use"),
     "findsecbugs": ("Find Security Bugs (Java)", "LGPL-3.0"),
-    "psalm": ("Psalm taint belgeleri (PHP)", "MIT"),
-    "gosec": ("gosec örnekleri (Go)", "Apache-2.0"),
+    "psalm": ("Psalm taint documentation (PHP)", "MIT"),
+    "gosec": ("gosec samples (Go)", "Apache-2.0"),
     "securecodepairs": ("SecureCodePairs", "MIT"),
-    "dpo": ("CyberNative DPO v1 (yapay üretim, süzülmüş)", "Apache-2.0"),
+    "dpo": ("CyberNative DPO v1 (synthetic, filtered)", "Apache-2.0"),
 }
 
 
@@ -665,22 +665,22 @@ def report(final, raw_n):
     langs = collections.Counter(r["lang"] for r in rows)
     fams = collections.Counter(r["cwe_id"] for r in rows)
     nm = {r["cwe_id"]: r["cwe_name"] for r in rows}
-    md = ["# Veri seti raporu", "",
-          "Bu dosyayı `tools/build_dataset.py` üretir; elle düzenlemeyin.", "",
-          f"- **Kod örneği:** {len(rows)}",
-          f"- **Zafiyetli + düzeltilmiş çift:** {paired} (%{100 * paired // max(1, len(rows))})",
-          f"- **Farklı CWE:** {len(fams)}",
-          f"- **Farklı gerçek CVE:** {len({r['cve'] for r in rows if r['cve']})}",
-          f"- **Dil:** {len(langs)}", "",
-          "## Kaynaklar", "", "| Kaynak | Aday | Alınan | Lisans |", "|---|---:|---:|---|"]
+    md = ["# Dataset report", "",
+          "This file is generated by `tools/build_dataset.py`; do not edit it by hand.", "",
+          f"- **Code examples:** {len(rows)}",
+          f"- **Vulnerable + fixed pairs:** {paired} ({100 * paired // max(1, len(rows))}%)",
+          f"- **Distinct CWEs:** {len(fams)}",
+          f"- **Distinct real CVEs:** {len({r['cve'] for r in rows if r['cve']})}",
+          f"- **Languages:** {len(langs)}", "",
+          "## Sources", "", "| Source | Candidates | Kept | License |", "|---|---:|---:|---|"]
     for s, v in final.items():
         md.append(f"| {SRC_INFO[s][0]} | {raw_n[s]} | {len(v)} | {SRC_INFO[s][1]} |")
-    md += ["", "Aday: kaynağın kendi ön süzgecinden geçip ortak süzgece giren kayıt sayısı.", "",
-           "## Diller", "", "| Dil | Örnek |", "|---|---:|"]
+    md += ["", "Candidates: records that passed the source's own pre-filter and entered the shared filter.", "",
+           "## Languages", "", "| Language | Examples |", "|---|---:|"]
     md += [f"| {k} | {n} |" for k, n in langs.most_common()]
-    md += ["", "## En sık 30 CWE", "", "| CWE | Ad | Örnek |", "|---|---|---:|"]
+    md += ["", "## 30 most frequent CWEs", "", "| CWE | Name | Examples |", "|---|---|---:|"]
     md += [f"| {k} | {nm[k]} | {n} |" for k, n in fams.most_common(30)]
-    md += ["", "## Elenen kayıtlar", "", "| Neden | Adet |", "|---|---:|"]
+    md += ["", "## Dropped records", "", "| Reason | Count |", "|---|---:|"]
     md += [f"| {k} | {n} |" for k, n in DROPS.most_common()]
     with open(os.path.join(ROOT, "kb", "DATASET.md"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(md) + "\n")

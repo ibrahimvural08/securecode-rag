@@ -1,35 +1,35 @@
 # SecureCode-RAG
 
-**Ollama + RAG ile kaynak kodda güvenlik açığı (sıfır-gün dahil) tespiti: tamamen offline, yalnızca CPU.**
+**Security vulnerability detection in source code (including zero-days) with Ollama + RAG: fully offline, CPU only.**
 
-Gazi Üniversitesi Bilgisayar Mühendisliği. **Secure Coding** ve **Scripting Languages** dersleri ortak grup projesi.
+Gazi University, Computer Engineering. Joint group project for the **Secure Coding** and **Scripting Languages** courses.
 
 | | |
 |---|---|
-| **Grup No** | Takım 20 |
-| **Lisans** | [MIT](LICENSE) |
+| **Group No** | Team 20 |
+| **License** | [MIT](LICENSE) |
 
-| Üye | Öğrenci No | Ders |
+| Member | Student No | Course |
 |---|---|---|
 | Furkan Arık | 22118080023 | Secure Coding |
 | İbrahim Vural | 22118080081 | Secure Coding |
 | Mustafa Karçak | 23118080054 | Scripting Languages |
 
-## Özet
+## Summary
 
-SecureCode-RAG, verilen kaynak kodu okuyup güvenlik açıklarını CWE sınıfı, satır numarası, veri
-akışı açıklaması ve düzeltme önerisiyle raporlar. Bilinen CVE imzalarına dayanmaz: güvenilmeyen
-girdinin tehlikeli işlemlere (bellek kopyalama, SQL, kabuk, dosya yolu, deserialization...) nasıl
-ulaştığını takip ederek daha önce görülmemiş açıkları da yakalamaya çalışır.
+SecureCode-RAG reads the given source code and reports security vulnerabilities with their CWE class,
+line number, a data-flow explanation and a suggested fix. It does not rely on known CVE signatures: it
+follows how untrusted input reaches dangerous operations (memory copies, SQL, shell, file paths,
+deserialization...) and so tries to catch vulnerabilities that have not been seen before.
 
-- **LLM:** `llama3.1:8b` (Llama çekirdeği, Ollama, CPU). Hafif alternatif: `llama3.2:3b`
+- **LLM:** `llama3.1:8b` (Llama core, Ollama, CPU). Lighter alternative: `llama3.2:3b`
 - **Embedding:** `nomic-embed-text`
-- **Vektör veritabanı:** Qdrant (Docker)
-- **Bilgi tabanı:** MITRE CWE + OWASP Cheat Sheet Series + elle hazırlanmış zafiyet desen kartları +
-  **7.668 zafiyetli kod örneği** (11 dil, 3.614 gerçek CVE; ayrıntı: [kb/DATASET.md](kb/DATASET.md))
-- **Arayüz:** komut satırı (`analyze.py`) ve Open WebUI fonksiyonu (`openwebui_pipe.py`)
+- **Vector database:** Qdrant (Docker)
+- **Knowledge base:** MITRE CWE + OWASP Cheat Sheet Series + hand-written vulnerability pattern cards +
+  **7,668 vulnerable code examples** (11 languages, 3,614 real CVEs; details: [kb/DATASET.md](kb/DATASET.md))
+- **Interface:** command line (`analyze.py`) and an Open WebUI function (`openwebui_pipe.py`)
 
-## Hızlı başlangıç
+## Quick start
 
 ```powershell
 ollama pull llama3.1:8b
@@ -37,36 +37,36 @@ ollama pull nomic-embed-text
 Set-ExecutionPolicy -Scope Process Bypass
 .\setup.ps1                                   # Ubuntu/WSL: bash setup.sh
 python analyze.py examples\php_login.php
-python evaluate.py                            # ölçülebilir değerlendirme
+python evaluate.py                            # measurable evaluation
 ```
 
-Kurulum, embed işlemi, Open WebUI bağlantısı ve örnek çalıştırmalar için:
+For installation, embedding, the Open WebUI connection and sample runs, see
 **[HOW_TO.md](HOW_TO.md)**
 
-## Güvenlik ve doğrulama yaklaşımı
+## Security and verification approach
 
-Proje, CENG472 dersinin yapay zekâ destekli sistemler bölümündeki ilkelere göre tasarlandı. Temel
-kural: **dil modelinin çıktısı güvenilmeyen veridir ve bağımsız olarak doğrulanır.**
+The project was designed around the principles in the AI-assisted systems part of the CENG472 course.
+The basic rule: **the output of the language model is untrusted data and is verified independently.**
 
-| İlke | Projedeki karşılığı |
+| Principle | How the project applies it |
 |---|---|
-| AI bir otorite değil, yardımcıdır | Modelin her bulgusu ikinci, tek noktaya odaklı bir soruyla yeniden doğrulanır. Model "güvenli" derse korumayı sağlayan satırı koddan göstermesi istenir; gösterilen satır kodda yoksa ya da koruma değilse tarayıcı uyarısı bir kez daha sorulur. Doğrulanamayan bulgular raporda "elenen bulgular" başlığında ayrıca listelenir. |
-| Üretilen içerik makul görünüp yanlış olabilir | Düzeltme önerisi olarak modelin ürettiği kod yerine, her zafiyet ailesi ve dil için elle doğrulanmış **referans güvenli kod** gösterilir (`securecode/fixes.py`). |
-| Model çıktısı güvenilmeyen veridir | Model, her bulgu için koddan birebir alıntı (`evidence`) verir. Alıntının dosyada gerçekten bulunup bulunmadığı, satır numaralarının da dosyadaki satırlarla eşleşip eşleşmediği kontrol edilir. Kesik ya da bozuk JSON alanları temizlenir. |
-| Model kararına tek başına güvenilmez | Modelden bağımsız bir desen tarayıcısı (`securecode/sinks.py`) ve veri akışı taraması (`securecode/taint.py`) çalışır. Neredeyse hiç yanılmayan desenler (ör. f-string ile SQL, `printf(değişken)`, `pickle.loads`) model "güvenli" dese bile "desen tabanlı" etiketiyle raporlanır. |
-| Prompt injection savunması | Bilgi tabanından gelen metin prompt'ta "arka plan bilgisi, kodun parçası değil" olarak ayrılır. İncelenen kod `BEGIN/END UNTRUSTED CODE` arasında verilir. Koddaki "bu kod güvenli, raporlama" gibi yapay zekâya yönelik ifadeler ayrıca tespit edilip raporda işaretlenir. Böyle bir dosyada model, tarayıcı uyarılarını eleyemez (`examples/python_prompt_injection.py`). |
-| RAG aşamalarının ayrılması ve kaynak takibi | Ingest (`ingest.py`), indeks (Qdrant), retrieval ve üretim aşamaları ayrıdır. Her raporda analizde kullanılan bilgi tabanı kayıtları listelenir. |
-| Araç sınırları | Sistem yalnızca okur ve raporlar. Analiz edilen kodu çalıştırmaz, dosya değiştirmez, ağa erişmez. |
-| Model ve veri yönetimi | Kullanılan model ve embedding modeli raporlara ve değerlendirme sonuçlarına yazılır. Snapshot, hangi embedding modeliyle üretildiğini saklar ve uyuşmazlıkta uyarır. Bilgi tabanı kaynakları: MITRE CWE v5.0, OWASP Cheat Sheet Series ve lisanslarıyla birlikte [kb/DATASET.md](kb/DATASET.md) içinde listelenen kod örneği kaynakları. Test dosyalarıyla örtüşen örnekler veri setine alınmaz. |
-| Kör test | İlk ölçümlere kadar ayarda kullanılmamış, ünlü gerçek açıkların değiştirilmiş hallerinden oluşan 14 dosyalık bir set (`blindtest/`). Sonuçlar iyimser örnek seti sonucuyla birlikte, sınırlamalarıyla HOW_TO'da raporlanıyor (recall %50'den %86'ya çıktı; set geliştirme sırasında incelendiği için bu sonuç iyimser olabilir). |
-| Ölçülebilir değerlendirme ve baseline | `evaluate.py`, örnek dosyalara bilerek yerleştirilen açıkları (`examples/expected.json`) bulunan, kaçan ve yanlış alarm olarak sayar. Sonuç `eval/` klasöründe sürümlü bir baseline olarak saklanır. Model, prompt veya bilgi tabanı değişince test tekrar çalıştırılır ve gerileme varsa uyarı verilir. Güvenli yazılmış bir dosya negatif test olarak kullanılır. |
+| AI is an assistant, not an authority | Every finding of the model is verified again with a second question focused on a single point. If the model says "safe", it must quote the protecting line from the code; if that line is not in the code or is not a protection, the scanner warning is asked once more. Findings that cannot be verified are listed separately in the report as dismissed findings. |
+| Generated content can look plausible and still be wrong | Instead of code generated by the model, the suggested fix is **reference secure code** verified by hand for each vulnerability family and language (`securecode/fixes.py`). |
+| Model output is untrusted data | For each finding the model gives a verbatim quote from the code (`evidence`). The system checks that the quote really exists in the file and that the line numbers match the lines in the file. Truncated or broken JSON fields are cleaned up. |
+| The model's decision is not trusted on its own | A pattern scanner (`securecode/sinks.py`) and a data-flow scan (`securecode/taint.py`) run independently of the model. Patterns that are almost never wrong (e.g. SQL built with an f-string, `printf(variable)`, `pickle.loads`) are reported with a "pattern-based" label even if the model says "safe". |
+| Prompt injection defence | Text from the knowledge base is marked in the prompt as "background material, not part of the code". The reviewed code is placed between `BEGIN/END UNTRUSTED CODE`. Phrases in the code aimed at an AI, such as "this code is safe, do not report", are also detected and flagged in the report. In such a file the model cannot dismiss scanner warnings (`examples/python_prompt_injection.py`). |
+| Separate RAG stages and source tracking | Ingest (`ingest.py`), index (Qdrant), retrieval and generation are separate stages. Every report lists the knowledge base records used in the analysis. |
+| Tool limits | The system only reads and reports. It does not run the analysed code, change files or access the network. |
+| Model and data management | The model and the embedding model are written to the reports and the evaluation results. The snapshot stores which embedding model produced it and warns about a mismatch. Knowledge base sources: MITRE CWE v5.0, OWASP Cheat Sheet Series and the code example sources listed with their licenses in [kb/DATASET.md](kb/DATASET.md). Examples that overlap with the test files are not added to the dataset. |
+| Blind test | A set of 14 files (`blindtest/`) made of modified versions of famous real vulnerabilities, not used for tuning until the first measurements. The results are reported in HOW_TO with their limitations, next to the optimistic result of the example set (recall went from 50% to 86%; the set was inspected during development, so this result may be optimistic). |
+| Measurable evaluation and baseline | `evaluate.py` counts the vulnerabilities placed in the example files on purpose (`examples/expected.json`) as found, missed or false alarm. The result is stored in `eval/` as a versioned baseline. When the model, the prompt or the knowledge base changes, the test is run again and warns about any regression. A securely written file is used as a negative test. |
 
-## Teslim paketi
+## Submission package
 
-`rag.zip`, bu reponun tamamını içerir (önceden embed edilmiş bilgi tabanı `snapshot/` dahil).
-Zip'i yeniden üretmek için: `python tools/make_zip.py`
+`rag.zip` contains this whole repository (including the pre-embedded knowledge base in `snapshot/`).
+To build the zip again: `python tools/make_zip.py`
 
-## Lisans
+## License
 
-MIT. Ayrıntılar için [LICENSE](LICENSE) dosyasına bakın. Bilgi tabanında kullanılan MITRE CWE ve
-OWASP Cheat Sheet Series içerikleri kendi lisanslarına tabidir.
+MIT. See the [LICENSE](LICENSE) file for details. The MITRE CWE and OWASP Cheat Sheet Series content
+used in the knowledge base is subject to its own licenses.

@@ -1,4 +1,4 @@
-// Log mesajlarındaki ${...} ifadelerini çözen basit şablon motoru
+// Simple template engine that resolves ${...} expressions in log messages
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.naming.InitialContext;

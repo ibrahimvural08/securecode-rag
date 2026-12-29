@@ -1,4 +1,4 @@
-# Cüzdan para transferi
+# Wallet money transfer
 import sqlite3
 
 

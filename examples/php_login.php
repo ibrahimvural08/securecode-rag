@@ -1,5 +1,5 @@
 <?php
-// Basit giriş sayfası (test örneği)
+// Simple login page (test example)
 $conn = mysqli_connect("localhost", "root", "toor123", "shop");
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -12,7 +12,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         header("Location: panel.php");
         exit;
     }
-    echo "Kullanıcı bulunamadı: " . $_POST['username'];
+    echo "User not found: " . $_POST['username'];
 }
 
 if (isset($_COOKIE['role']) && $_COOKIE['role'] == 'admin') {
@@ -21,5 +21,5 @@ if (isset($_COOKIE['role']) && $_COOKIE['role'] == 'admin') {
 ?>
 <form method="post">
   <input name="username"><input name="password" type="password">
-  <button>Giriş</button>
+  <button>Log in</button>
 </form>

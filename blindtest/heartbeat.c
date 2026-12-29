@@ -1,4 +1,4 @@
-/* TLS benzeri heartbeat işleyici */
+/* TLS-like heartbeat handler */
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
@@ -7,8 +7,8 @@
 #define HB_RESPONSE 2
 
 typedef struct {
-    uint8_t *data;      /* alınan kaydın tamamı */
-    size_t   length;    /* alınan kaydın gerçek uzunluğu */
+    uint8_t *data;      /* the whole received record */
+    size_t   length;    /* real length of the received record */
 } record_t;
 
 int send_record(const uint8_t *buf, size_t len);

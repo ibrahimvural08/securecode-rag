@@ -1,6 +1,6 @@
 import sys
 
-# Windows konsolunda (cp1254/cp1252) ✓, emoji gibi karakterler hata vermesin
+# Keep characters such as ✓ and emoji from failing on a Windows console (cp1254/cp1252)
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         try:

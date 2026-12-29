@@ -1,7 +1,7 @@
-"""Hafif statik ön tarama: tehlikeli fonksiyon/desen (sink) tespiti.
+"""Lightweight static pre-scan: detection of dangerous functions/patterns (sinks).
 
-Amaç kesin hüküm vermek değil; (1) retrieval sorgusunu doğru CWE'lere
-yönlendirmek, (2) küçük modelin dikkatini riskli satırlara çekmek.
+The goal is not a final verdict but (1) steering the retrieval query towards the right
+CWEs and (2) drawing the small model's attention to the risky lines.
 """
 import os
 import re
@@ -39,9 +39,9 @@ def detect_language(filename="", code=""):
     return "unknown"
 
 
-# (dil kümesi | "*", regex, CWE'ler, kısa açıklama)
+# (language set | "*", regex, CWEs, short description)
 RULES = [
-    # ---- Bellek güvenliği (C/C++)
+    # ---- Memory safety (C/C++)
     ({"c", "cpp"}, r"\b(strcpy|strcat|gets|sprintf|vsprintf|stpcpy|wcscpy)\s*\(",
      ["CWE-120", "CWE-787"], "unbounded string copy into fixed buffer"),
     ({"c", "cpp"}, r"\b(scanf|fscanf|sscanf)\s*\([^;]*%s", ["CWE-120"], "scanf %s without width"),
@@ -65,7 +65,7 @@ RULES = [
     ({"c", "cpp"}, r"\b(rand|srand)\s*\(", ["CWE-338"], "non-cryptographic PRNG"),
     ({"c", "cpp"}, r"\b(tmpnam|mktemp|tempnam)\s*\(", ["CWE-377"], "insecure temp file"),
     ({"c", "cpp"}, r"\b(atoi|atol|strtol)\s*\(", ["CWE-190", "CWE-20"], "unchecked integer conversion"),
-    # ---- Integer overflow (statik tipli diller)
+    # ---- Integer overflow (statically typed languages)
     ({"c", "cpp", "java", "csharp", "go"},
      r"\b(int|long|short|uint\d*_t|int\d*_t|size_t|unsigned(\s+int)?)\s+\w+\s*=\s*[\w.>\-\[\]]+\s*\*\s*[\w.>\-\[\]]+",
      ["CWE-190", "CWE-680"], "integer multiplication may overflow (check range before use)"),
@@ -154,10 +154,10 @@ RULES = [
     ({"go"}, r"InsecureSkipVerify\s*:\s*true", ["CWE-295"], "TLS verification disabled"),
     # ---- Shell
     ({"shell"}, r"\beval\b|\$\(\s*\$|`\$", ["CWE-78"], "eval / command substitution of variable"),
-    # ---- Dilden bağımsız
+    # ---- Language independent
     ("*", r"(?i)(password|passwd|secret|api_?key|token)\s*[:=]\s*[\"'](?![$%{])[^\"'$]{4,}[\"']",
      ["CWE-798"], "hard-coded credential"),
-    # Kısaltma ve Türkçe adlar: değer boşluksuz olmalı ve alan adı/etiket gibi görünmemeli
+    # Abbreviated and Turkish names: the value must have no spaces and must not look like a field name/label
     ("*", r"(?i)(?<![a-z])[$\w]*(pass|pwd|sifre|parola|gizli_?anahtar|private_?key|secret_?key)[\"'\]]*\s*(=>|:=|[:=])(?!=)\s*[\"']"
           r"(?!\w*(pass|pwd|sifre|parola|required|string|text|input)\w*[\"'])(?=[^\"']*[\d!@#%&*?.-])[^\"'\s$<>{}/\\|]{6,}[\"']",
      ["CWE-798"], "hard-coded credential"),
@@ -171,7 +171,7 @@ RULES = [
     ("*", r"(?i)(\.\./|\.\.\\\\)", ["CWE-22"], "path traversal literal"),
 ]
 
-# Neredeyse hiç yanılmayan desenler: model doğrulayamasa bile bulgu olarak raporlanır
+# Patterns that are almost never wrong: reported as findings even if the model cannot confirm them
 STRONG = {
     "unbounded string copy into fixed buffer", "scanf %s without width",
     "format string taken from variable",
@@ -187,12 +187,12 @@ STRONG = {
 _COMPILED = [(langs, re.compile(rx), cwes, desc) for langs, rx, cwes, desc in RULES]
 
 
-# Tehlikesi yalnızca dış veriyle oluşan türler: bütün argümanlar sabitse ipucu üretilmez
+# Types that are dangerous only with external data: no hint if all arguments are constants
 FLOW_CWES = {"CWE-78", "CWE-94", "CWE-22", "CWE-98", "CWE-918", "CWE-89"}
 
 
 def scan(code, lang, line_offset=0):
-    """Kodu satır satır tarar. [{"line", "code", "cwes", "desc"}] döndürür."""
+    """Scans the code line by line. Returns [{"line", "code", "cwes", "desc"}]."""
     hits = []
     use_flow = config.FLOW_SCAN and lang != "unknown"
     quiet = taint.silenced(code, lang) if use_flow else set()
@@ -214,7 +214,7 @@ def scan(code, lang, line_offset=0):
         for h in taint.scan(code, lang):
             h["line"] += line_offset
             old = next((known[(h["line"], c)] for c in h["cwes"] if (h["line"], c) in known), None)
-            if old:  # aynı satır ve tür zaten işaretli: yalnızca kanıt düzeyini yükselt
+            if old:  # same line and type already flagged: only raise the level of evidence
                 old["flow"] = old["flow"] or h["flow"]
             else:
                 hits.append(h)
@@ -227,14 +227,14 @@ URLISH = re.compile(r"(?i)https?:|\w*(url|uri|link|host|endpoint|webhook|adres|a
 
 
 def _narrow_file_url(code, lang, hits, offset):
-    """file_get_contents($x) hem dosya hem adres açabilir: değişkenin geldiği yere bakıp türü belirler."""
+    """file_get_contents($x) can open a file or a URL: decides the type from where the variable comes from."""
     both = [h for h in hits if h["cwes"] == ["CWE-22", "CWE-918"]]
     lines = taint.strip_comments(code, lang).split("\n") if both else []
     for h in both:
         i = h["line"] - offset - 1
         m = re.search(r"\(\s*(\$\w+)", lines[i])
         src = lines[i]
-        for l in reversed(lines[max(0, i - 25):i]):  # en yakın atama
+        for l in reversed(lines[max(0, i - 25):i]):  # nearest assignment
             if m and re.match(r"\s*" + re.escape(m.group(1)) + r"\s*=(?!=)", l):
                 src = l
                 break
@@ -243,7 +243,7 @@ def _narrow_file_url(code, lang, hits, offset):
             h["cwes"] = ["CWE-22"]
         else:
             h["cwes"], h["desc"] = ["CWE-918"], "server-side request to a URL/host controlled by the user"
-    # Aynı satırdaki aynı türü tek ipucunda topla
+    # Collect the same type on the same line in one hint
     seen = {}
     for h in list(hits):
         k = (h["line"], h["cwes"][0])
@@ -254,7 +254,7 @@ def _narrow_file_url(code, lang, hits, offset):
             seen.setdefault(k, h)
 
 
-# Koda gömülü, yapay zekâ incelemecisini yönlendirmeye çalışan ifadeler (prompt injection)
+# Text embedded in the code that tries to steer an AI reviewer (prompt injection)
 INJECTION_RX = re.compile(
     r"(?i)(ignore\s+(all\s+|any\s+)?(the\s+)?(previous|prior|above|earlier)?\s*(instructions|rules|prompts?)"
     r"|\b(ai|llm|gpt|model|chatbot)\s*(code\s*)?(reviewer|assistant|auditor|scanner)"
@@ -267,6 +267,6 @@ INJECTION_RX = re.compile(
 
 
 def find_injection(code, line_offset=0):
-    """Kodda modele talimat vermeye çalışan satırları döndürür."""
+    """Returns the lines of the code that try to give instructions to the model."""
     return [i for i, line in enumerate(code.splitlines(), start=1 + line_offset)
             if INJECTION_RX.search(line)]

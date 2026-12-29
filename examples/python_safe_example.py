@@ -1,4 +1,4 @@
-# Güvenli yazılmış örnek (yanlış alarm testi)
+# Securely written example (false alarm test)
 import sqlite3
 import subprocess
 from pathlib import Path

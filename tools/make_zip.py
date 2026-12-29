@@ -1,6 +1,6 @@
-"""Teslim için rag.zip oluşturur (.venv, qdrant_data, reports hariç).
+"""Builds rag.zip for submission (without .venv, qdrant_data, reports and PDFs).
 
-Kullanım:  python tools/make_zip.py
+Usage:  python tools/make_zip.py
 """
 import os
 import zipfile
@@ -17,15 +17,15 @@ def main():
         for root, dirs, files in os.walk(ROOT):
             dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
             for f in files:
-                if f in SKIP_FILES or f.endswith(".pyc"):
+                if f in SKIP_FILES or f.endswith((".pyc", ".pdf")):
                     continue
                 full = os.path.join(root, f)
                 z.write(full, os.path.join("rag", os.path.relpath(full, ROOT)))
                 n += 1
     snap = os.path.join(ROOT, "snapshot", "security_kb.jsonl.gz")
-    print(f"[✓] {dst}  ({n} dosya, {os.path.getsize(dst) / 1e6:.1f} MB)")
+    print(f"[✓] {dst}  ({n} files, {os.path.getsize(dst) / 1e6:.1f} MB)")
     if not os.path.exists(snap):
-        print("[!] Uyarı: snapshot/security_kb.jsonl.gz yok. Önce ingest.py ve export_snapshot.py çalıştır.")
+        print("[!] Warning: snapshot/security_kb.jsonl.gz is missing. Run ingest.py and export_snapshot.py first.")
 
 
 if __name__ == "__main__":

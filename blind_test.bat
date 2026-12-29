@@ -4,5 +4,5 @@ cd /d "%~dp0"
 call .venv\Scripts\activate.bat
 python evaluate.py --set blindtest %*
 echo.
-echo Bitti. Sonuclar eval klasorunde, raporlar reports\blindtest klasorunde.
+echo Done. Results are in the eval folder, reports in reports\blindtest.
 pause

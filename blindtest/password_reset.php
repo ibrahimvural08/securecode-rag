@@ -1,5 +1,5 @@
 <?php
-// Parola sıfırlama
+// Password reset
 require 'db.php';
 
 function create_reset_token($pdo, $email) {

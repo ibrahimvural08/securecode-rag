@@ -1,4 +1,4 @@
-// Kullanıcı ayarlarını varsayılanlarla birleştirme
+// Merging user settings with the defaults
 const defaults = { theme: "light", notifications: { email: true } };
 
 function deepMerge(target, source) {

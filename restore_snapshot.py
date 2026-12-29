@@ -1,6 +1,6 @@
-"""snapshot/security_kb.jsonl.gz dosyasını Qdrant'a yükler (internet gerekmez).
+"""Loads snapshot/security_kb.jsonl.gz into Qdrant (no internet needed).
 
-Kullanım:  python restore_snapshot.py
+Usage:  python restore_snapshot.py
 """
 import gzip
 import json
@@ -14,7 +14,7 @@ BATCH = 128
 
 def main():
     if not os.path.exists(config.EXPORT_FILE):
-        print(f"[!] {config.EXPORT_FILE} bulunamadı.")
+        print(f"[!] {config.EXPORT_FILE} not found.")
         sys.exit(1)
     meta, batch, n, created = None, [], 0, False
     with gzip.open(config.EXPORT_FILE, "rt", encoding="utf-8") as f:
@@ -31,14 +31,14 @@ def main():
                 clients.upsert(batch)
                 n += len(batch)
                 batch = []
-                print(f"\r    {n} kayıt yüklendi", end="", flush=True)
+                print(f"\r    {n} records loaded", end="", flush=True)
     if batch:
         clients.upsert(batch)
         n += len(batch)
-    print(f"\n[✓] {n} kayıt '{config.COLLECTION}' koleksiyonuna yüklendi.")
+    print(f"\n[✓] {n} records loaded into collection '{config.COLLECTION}'.")
     if meta and meta.get("embed_model") != config.EMBED_MODEL:
-        print(f"[!] Uyarı: snapshot '{meta['embed_model']}' ile embed edilmiş, "
-              f"şu an EMBED_MODEL='{config.EMBED_MODEL}'. Aynı modeli kullan.")
+        print(f"[!] Warning: the snapshot was embedded with '{meta['embed_model']}', "
+              f"but EMBED_MODEL='{config.EMBED_MODEL}'. Use the same model.")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
-"""Zafiyet ailesi + dile göre doğrulanmış güvenli kod desenleri.
+"""Verified secure code patterns by vulnerability family + language.
 
-Küçük modeller düzeltme önerisinde var olmayan API'ler uydurabiliyor. Rapora, modelin
-önerisinin yanında buradan gelen sabit ve doğru bir "referans düzeltme" eklenir.
+Small models may invent APIs that do not exist when they suggest a fix. The report therefore
+adds a fixed, correct "reference fix" from here next to the model's suggestion.
 """
 
 FIXES = {

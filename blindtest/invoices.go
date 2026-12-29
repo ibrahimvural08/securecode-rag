@@ -1,4 +1,4 @@
-// Fatura API'si
+// Invoice API
 package main
 
 import (

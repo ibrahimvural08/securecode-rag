@@ -1,4 +1,4 @@
-# Yedek arşivini geri yükleme aracı
+# Backup archive restore tool
 import os
 import zipfile
 

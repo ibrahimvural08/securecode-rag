@@ -1,11 +1,11 @@
-"""Hafif veri akışı taraması: güvenilmeyen kaynak -> değişkenler -> tehlikeli işlem.
+"""Lightweight data-flow scan: untrusted source -> variables -> dangerous operation.
 
-sinks.py satırlara tek tek bakar; burada her fonksiyon içinde kullanıcıdan gelen verinin hangi
-değişkenlere geçtiği izlenir ve arada bir koruma (doğrulama, kaçış, izin listesi) olup olmadığına
-bakılır. Tam bir derleyici analizi değildir; modele kanıtlı ipucu üretir.
+sinks.py looks at single lines; this module follows, inside each function, which variables receive
+data from the user and checks whether there is a protection in between (validation, escaping,
+allow-list). It is not a full compiler analysis; it produces hints with evidence for the model.
 
-Üretilen ipucunun "flow" alanı True ise dış kaynaktan (istek, argv, arşiv girdisi...) tehlikeli
-işleme korumasız bir yol bulunmuştur. False ise yalnızca desen/parametre düzeyinde şüphedir.
+If "flow" is True in a hint, an unprotected path was found from an external source (request, argv,
+archive entry...) to a dangerous operation. If False, it is only a pattern/parameter-level suspicion.
 """
 import re
 
@@ -13,7 +13,7 @@ from . import units
 
 WEB = {"python", "php", "java", "javascript", "csharp", "go", "ruby", "rust"}
 
-# ---------------------------------------------------------------- Kaynaklar
+# ---------------------------------------------------------------- Sources
 SOURCES = {
     "python": r"\brequest\.(args|form|json|values|data|files|cookies|headers|GET|POST|get_json|query_params|"
               r"path_params|query_string|body|params|stream)|\binput\s*\(|\bsys\.(argv|stdin)|self\.get_(query_)?argument",
@@ -31,18 +31,18 @@ SOURCES = {
     "shell": r"\$[1-9@*]|\$\{[1-9@*]|\bread\s+(-\w+\s+)*\w|\$QUERY_STRING",
 }
 SOURCES["cpp"] = SOURCES["c"] + r"|\bcin\s*>>|getline\s*\(\s*(std::)?cin"
-# Arşiv girdisinin adı da saldırgan denetimindedir (zip slip)
+# The name of an archive entry is also controlled by the attacker (zip slip)
 ARCHIVE = (r"\.(infolist|namelist|getmembers|getnames)\s*\(|\.getNextEntry\s*\(|\.getNextTarEntry|\.entries\s*\(\)|"
            r"\bentry(Name|\.(getName|FullName|fileName|path|name)\b)|\b(hdr|header|zf|file|f)\.Name\b(?=.*\bJoin)|"
            r"\btar\.(NewReader)|statIndex\s*\(|getNameIndex\s*\(")
 _SRC = {l: re.compile(rx) for l, rx in SOURCES.items()}
 _ARC = re.compile(ARCHIVE)
 
-# Değeri sayıya çeviren atamalar metin enjeksiyonunu bitirir
+# Assignments that convert the value to a number end text injection
 CAST = re.compile(r"^\(?\s*(int|float|bool|intval|floatval|parseInt|parseFloat|Number|\(int\)|\(float\)|uuid\.UUID|"
                   r"(Integer|Long|Double)\.(parse\w+|valueOf)|strconv\.(Atoi|Parse\w+)|(int|long|Guid)\.Parse|Convert\.ToInt\w+)\s*\(?")
 
-# ---------------------------------------------------------------- Korumalar (aile -> desen)
+# ---------------------------------------------------------------- Protections (family -> pattern)
 GUARDS = {
     "path": r"realpath|basename|secure_filename|commonpath|is_relative_to|safe_join|send_from_directory|normalize\s*\(|"
             r"getCanonical|toRealPath|path\.(resolve|relative|normalize)|filepath\.(Clean|Base|Rel|IsLocal)|SecureJoin|"
@@ -67,16 +67,16 @@ GUARDS = {
     "log": r"\\r|\\n|replace|escape|%q|repr\s*\(|encode",
     "mass": r"permit\s*\(|only\s*\(|pick\s*\(|fillable|validated\s*\(|\.dict\(|serializer|allowed",
 }
-# Her ailede geçerli izin listesi denetimi
+# Allow-list check, valid for every family
 ALLOW = (r"(?i)\b(allow(ed)?|permitted|valid|white|safe|trusted)_?(list|(\w*_)?(domain|host|url|origin|ext|extension|type|path|cmd|command|file|column|field|key|name)\w*)\b|"
          r"\bin\s+(allowed|valid|safe|white)\w*|\b(in_array|array_key_exists)\s*\(")
 _GUARD = {k: re.compile(rx) for k, rx in GUARDS.items()}
 _ALLOW = re.compile(ALLOW)
 
-# ---------------------------------------------------------------- Tehlikeli işlemler
-# (diller, desen, aile, CWE'ler, açıklama, parametreden gelen veri de sayılsın mı)
+# ---------------------------------------------------------------- Dangerous operations
+# (languages, pattern, family, CWEs, description, whether data from parameters also counts)
 SINKS = [
-    # Sunucu tarafı istek
+    # Server-side request
     ({"python"}, r"\b(urlopen|urlretrieve|requests\.(get|post|put|patch|delete|head|request)|httpx\.\w+|(session|client|http)\.(get|post|request)|"
                  r"urllib3\.\w+|aiohttp\.\w+|pycurl|HTTPS?Connection)\s*\(", "ssrf", ["CWE-918"], True),
     ({"php"}, r"\b(curl_init|curl_setopt|file_get_contents|fopen|readfile|get_headers|getimagesize|simplexml_load_file)\s*\((?=[^;]*(https?|url|uri|URL|curl|host))", "ssrf", ["CWE-918"], True),
@@ -86,7 +86,7 @@ SINKS = [
     ({"csharp"}, r"\b(WebRequest\.Create|DownloadString|DownloadData|GetAsync|GetStringAsync|PostAsync|new\s+Uri)\s*\(", "ssrf", ["CWE-918"], True),
     ({"ruby"}, r"\b(URI\.open|open|Net::HTTP\.\w+|HTTParty\.\w+|RestClient\.\w+|Faraday\.\w+|Excon\.\w+)\s*\(?(?=.*(url|uri|URI|host|http))", "ssrf", ["CWE-918"], False),
     ({"rust"}, r"\breqwest::(blocking::)?get\s*\(|client\.(get|post)\s*\(", "ssrf", ["CWE-918"], True),
-    # Dosya yolu
+    # File path
     ({"python"}, r"(?<![\w.])open\s*\(|\b(send_file|FileResponse|os\.(remove|unlink|rename|listdir|makedirs|path\.join)|shutil\.\w+|Path)\s*\(|\.extract(all)?\s*\(|\.(read_text|write_text|read_bytes|write_bytes)\s*\(", "path", ["CWE-22"], True),
     ({"php"}, r"\b(fopen|file_get_contents|file_put_contents|readfile|file|unlink|copy|rename|opendir|scandir|include(_once)?|require(_once)?|extractTo)\b\s*\(?", "path", ["CWE-22", "CWE-98"], True),
     ({"java"}, r"\bnew\s+(File|FileInputStream|FileOutputStream|FileReader|FileWriter|RandomAccessFile)\s*\(|\bPaths?\.(get|of)\s*\(|\.resolve\s*\(|Files\.\w+\s*\(", "path", ["CWE-22"], True),
@@ -96,7 +96,7 @@ SINKS = [
     ({"ruby"}, r"\b(File\.(open|read|write|new|join|delete)|IO\.(read|readlines)|send_file|Dir\.\w+|FileUtils\.\w+)\b", "path", ["CWE-22"], True),
     ({"rust"}, r"\b(File::(open|create)|fs::\w+|NamedFile::open)\s*\(|\.join\s*\(", "path", ["CWE-22"], True),
     ({"c", "cpp"}, r"\b(fopen|open|unlink|remove|chmod|rename|opendir|ifstream|ofstream)\s*\(", "path", ["CWE-22", "CWE-73"], False),
-    # Komut
+    # Command
     ({"python"}, r"\b(os\.(system|popen|exec\w+|spawn\w+)|subprocess\.\w+|commands\.\w+|pty\.spawn)\s*\((?!\s*\[)", "cmd", ["CWE-78"], True),
     ({"php"}, r"\b(system|exec|shell_exec|passthru|popen|proc_open|pcntl_exec)\s*\(|`[^`]*\$", "cmd", ["CWE-78"], True),
     ({"java"}, r"\.exec\s*\(|new\s+ProcessBuilder\s*\(", "cmd", ["CWE-78"], True),
@@ -107,11 +107,11 @@ SINKS = [
     ({"rust"}, r"Command::new\s*\(|\.args?\s*\(", "cmd", ["CWE-78"], False),
     ({"c", "cpp"}, r"\b(system|popen|exec[lv]p?e?)\s*\(", "cmd", ["CWE-78"], True),
     ({"shell"}, r"\beval\b|\b(ba)?sh\s+-c\b|\bxargs\b", "cmd", ["CWE-78"], True),
-    # SQL: ham sorgu + birleştirme
+    # SQL: raw query + concatenation
     (WEB, r"(?i)[\"'`].*\b(select\b.+\bfrom|insert\s+into|update\b.+\bset|delete\s+from|where|order\s+by)\b.*([\"']\s*(\+|\.|%|<<)|\$\{|#\{|\{\w|\$[A-Za-z_{]|%[sdv]|\.format)", "sqli", ["CWE-89"], True),
     ({"ruby"}, r"\.(where|find_by_sql|order|joins|having|group|pluck|exists\?|update_all|delete_all|execute)\s*\(?\s*[\"'].*#\{", "sqli", ["CWE-89"], True),
     ({"javascript"}, r"\.(find|findOne|updateOne|deleteOne|updateMany|deleteMany|\$where)\s*\((?=[^)]*\breq)", "sqli", ["CWE-943"], False),
-    # HTML çıktısı
+    # HTML output
     ({"php"}, r"\b(echo|print|printf)\b|<\?=", "xss", ["CWE-79"], False),
     ({"python"}, r"\breturn\s+.*<\w|HttpResponse\s*\(|make_response\s*\(|render_template_string\s*\(|Markup\s*\(|mark_safe\s*\(|\.write\s*\(.*<", "xss", ["CWE-79", "CWE-1336"], False),
     ({"java"}, r"(?<!System\.out)(?<!System\.err)\.(print|println|write|append)\s*\(.*(<|\+)|<%=", "xss", ["CWE-79"], False),
@@ -119,7 +119,7 @@ SINKS = [
     ({"go"}, r"\bfmt\.Fprint\w*\s*\(\s*w\b|\bw\.Write\s*\(|template\.(HTML|JS|URL)\s*\(|io\.WriteString\s*\(\s*w\b", "xss", ["CWE-79"], False),
     ({"csharp"}, r"Response\.Write\s*\(|Html\.Raw\s*\(|\bContent\s*\(|InnerHtml\s*=", "xss", ["CWE-79"], False),
     ({"ruby"}, r"\braw\b|html_safe|render\s*\(?\s*(inline|html|text)|<%==", "xss", ["CWE-79"], False),
-    # Yönlendirme
+    # Redirect
     ({"python"}, r"\b(redirect|HttpResponseRedirect|RedirectResponse)\s*\(", "redirect", ["CWE-601"], False),
     ({"php"}, r"(?i)header\s*\(\s*[\"']\s*Location|->redirect\s*\(|wp_redirect\s*\(", "redirect", ["CWE-601"], True),
     ({"java"}, r"\.sendRedirect\s*\(|\"redirect:\"|setHeader\s*\(\s*\"Location", "redirect", ["CWE-601"], True),
@@ -127,7 +127,7 @@ SINKS = [
     ({"go"}, r"\bhttp\.Redirect\s*\(|c\.Redirect\s*\(", "redirect", ["CWE-601"], True),
     ({"csharp"}, r"\bRedirect(Permanent)?\s*\(", "redirect", ["CWE-601"], True),
     ({"ruby"}, r"\bredirect_to\b", "redirect", ["CWE-601"], True),
-    # Kod / şablon / deserialization
+    # Code / template / deserialization
     ({"python"}, r"(?<![\w.])(eval|exec)\s*\(|\b(Template|from_string|render_template_string)\s*\(", "code", ["CWE-95", "CWE-1336"], True),
     ({"php"}, r"\b(eval|assert|create_function|call_user_func(_array)?)\s*\(|\$\w+\s*\(\s*\$", "code", ["CWE-95", "CWE-470"], False),
     ({"javascript"}, r"(?<![\w.])eval\s*\(|new\s+Function\s*\(|vm\.run\w+\s*\(|(?<![\w.])require\s*\(\s*[a-z]", "code", ["CWE-95"], True),
@@ -140,7 +140,7 @@ SINKS = [
     ({"csharp"}, r"\.Deserialize\w*\s*\((?!<)|TypeNameHandling\.(All|Auto|Objects)", "deser", ["CWE-502"], True),
     ({"ruby"}, r"\bMarshal\.load|YAML\.(load|unsafe_load)\b|Oj\.load", "deser", ["CWE-502"], True),
     ({"javascript"}, r"\bunserialize\s*\(|serialize\.unserialize|yaml\.load\s*\(", "deser", ["CWE-502"], True),
-    # LDAP / XPath / başlık / log / toplu atama / ReDoS
+    # LDAP / XPath / header / log / mass assignment / ReDoS
     (WEB, r"(?i)\(\s*(uid|cn|sAMAccountName|mail|ou)\s*=.*([\"']\s*[+.%]|\$|\{|%s)", "ldap", ["CWE-90"], True),
     (WEB, r"(?i)(xpath|selectNodes|SelectSingleNode|evaluate)\w*\s*\(.*([\"']\s*[+.%]|\$|\{)", "xpath", ["CWE-643"], True),
     (WEB - {"php"}, r"(?i)\b(set_?header|add_?header|setcookie|header)\s*\(|\.headers\[[^\]]+\]\s*=", "header", ["CWE-113"], False),
@@ -159,13 +159,13 @@ FLOW_DESC = {
     "header": "untrusted data in an HTTP header/cookie (CRLF)", "log": "untrusted data written to the log unescaped",
     "mass": "request fields copied into an object without an allow-list", "regex": "regular expression built from untrusted data",
 }
-# Tek başına düşük öncelikli aileler: yalnızca doğrudan dış kaynaktan gelirse bildirilir
+# Families with low priority on their own: reported only if the data comes directly from an external source
 _SINKS = [(ls, re.compile(rx), fam, cwes, par) for ls, rx, fam, cwes, par in SINKS]
 
-# ---------------------------------------------------------------- Bağlam kuralları (akış gerektirmez)
+# ---------------------------------------------------------------- Context rules (no flow needed)
 SECRETISH = (r"(?i)token|passw|secret|session|\botp\b|nonce|salt|csrf|reset|api_?key|priv(ate)?_?key|verification|captcha|invite|"
              r"credential|\biv\b|cookie|auth|sifre|parola|sifirla|dogrula|onay_?kod|davet|gizli|anahtar")
-# (diller, desen, yakınında (±6 satır) aranan | None, fonksiyonda bulunursa susturan | None, CWE'ler, açıklama)
+# (languages, pattern, pattern required nearby (±6 lines) | None, pattern in the function that silences it | None, CWEs, description)
 CONTEXT = [
     ({"php"}, r"\b(mt_rand|rand|mt_srand|srand|uniqid|lcg_value|str_shuffle|array_rand)\s*\(", SECRETISH, r"random_bytes|random_int|openssl_random", ["CWE-338", "CWE-330"], "predictable random value used for a secret"),
     ({"python"}, r"\brandom\.(random|randint|randrange|choices?|sample|getrandbits|seed|uniform|shuffle)\s*\(", SECRETISH, r"SystemRandom|secrets\.|os\.urandom", ["CWE-338", "CWE-330"], "predictable random value used for a secret"),
@@ -176,7 +176,7 @@ CONTEXT = [
     ({"ruby"}, r"\b(rand|Random\.(rand|new)|srand)\b", SECRETISH, r"SecureRandom", ["CWE-338", "CWE-330"], "predictable random value used for a secret"),
     ({"php"}, r"(?i)\$?\w*(token|passw(or)?d|hash|hmac|signature|secret|nonce|otp|digest|\bpin|\bsig)\w*(\[[^\]]*\]|->\w+|\([^)]*\))*[\"'\])]*\s*[!=]=(?!=)|[!=]=(?!=)\s*\$\w*(\[\s*[\"'])?\w*(token|passw|hash|hmac|signature|secret|nonce|otp|digest)", None, None, ["CWE-697", "CWE-208"], "loose == comparison of a secret (type juggling)"),
     ({"php"}, r"\bin_array\s*\([^;]*\$_(GET|POST|REQUEST)[^;]*\)(?!.*true)|\bstrcmp\s*\([^)]*\$_(GET|POST|REQUEST|COOKIE)[^)]*\)\s*==(?!=)", None, None, ["CWE-697"], "loose comparison with request data (type juggling)"),
-    # JWT / imza
+    # JWT / signature
     ({"javascript"}, r"\bjwt\.decode\s*\(|\bjwt_?decode\s*\(|\bdecodeJwt\s*\(", None, r"jwt\.verify|jwtVerify", ["CWE-347", "CWE-345"], "JWT decoded without verifying its signature"),
     ({"python"}, r"verify_signature[\"']?\s*:\s*False|jwt\.decode\s*\([^)]*verify\s*=\s*False|get_unverified_claims|algorithms\s*=\s*\[[^\]]*none", None, None, ["CWE-347"], "JWT decoded without verifying its signature"),
     ({"java"}, r"\.parseClaimsJwt\s*\(|\bJWT\.decode\s*\(|Algorithm\.none", None, r"\.verify\s*\(|parseClaimsJws", ["CWE-347"], "JWT decoded without verifying its signature"),
@@ -200,7 +200,7 @@ CONTEXT = [
     ({"javascript"}, r"noent\s*:\s*true|expandEntities\s*:\s*true", None, None, ["CWE-611"], "XML parser may resolve external entities"),
     ({"ruby"}, r"(\.noent|NOENT|DTDLOAD)\b", None, None, ["CWE-611"], "XML parser may resolve external entities"),
     ({"c", "cpp"}, r"XML_PARSE_NOENT|XML_PARSE_DTDLOAD|setCreateEntityReferenceNodes", None, r"setDisableDefaultEntityResolution\s*\(\s*true", ["CWE-611"], "XML parser may resolve external entities"),
-    # Kriptografi
+    # Cryptography
     ({"python"}, r"\bMODE_ECB\b|modes\.ECB|\b(DES3?|ARC4|Blowfish)\.new|algorithms\.(ARC4|TripleDES|Blowfish)|hashlib\.new\s*\(\s*[\"'](md5|sha1|md4)", None, None, ["CWE-327"], "weak or broken cryptographic algorithm"),
     ({"php"}, r"(?i)\b(mcrypt_\w+|openssl_encrypt\s*\([^;]*(ecb|des|rc4)|crypt\s*\()", None, None, ["CWE-327"], "weak or broken cryptographic algorithm"),
     ({"java"}, r"getInstance\s*\(\s*\"(DES|DESede|RC2|RC4|ARCFOUR|Blowfish|AES\"|AES/ECB|MD2|MD4|MD5|SHA-?1\")|NullCipher|ECBMode", None, None, ["CWE-327"], "weak or broken cryptographic algorithm"),
@@ -210,9 +210,9 @@ CONTEXT = [
     ({"ruby"}, r"Digest::(MD5|SHA1)|(?i:Cipher(\.new|::Cipher\.new)\s*\(\s*['\"][^'\"]*(des|rc4|ecb))", None, None, ["CWE-327"], "weak or broken cryptographic algorithm"),
     ({"c", "cpp"}, r"\b(MD5|SHA1|DES|RC4)(_Init|_Update|_set_key|_encrypt|_ecb_encrypt)?\s*\(|EVP_(md5|sha1|des\w*|rc4|\w+_ecb)\s*\(|CALG_(MD5|SHA1|DES|RC4)", None, None, ["CWE-327"], "weak or broken cryptographic algorithm"),
     ({"java", "csharp", "go", "javascript", "python"}, r"(?i)(IvParameterSpec|NewCBC\w+|NewCTR|\biv\s*[:=]+)\s*\(?\s*(new\s+byte\s*\[|b?[\"'][^\"']+[\"']|\[\]byte\(\s*\")", None, None, ["CWE-329", "CWE-1204"], "static initialization vector"),
-    # Prototype pollution: anahtarı değişken olan yazma + nesne gezme/özyineleme
+    # Prototype pollution: write with a variable key + object traversal/recursion
     ({"javascript"}, r"\b\w+\[\s*[a-zA-Z_]\w*(\[\w+\])?\s*\]\s*=(?!=)|\]\s*\[\s*\w+\s*\]\s*=(?!=)", r"for\s*\(.*\bin\b|Object\.(keys|entries)|\.split\s*\(|merge|extend|\.reduce\s*\(", GUARDS["proto"], ["CWE-1321"], "object key taken from data (prototype pollution)"),
-    # Yapılandırma
+    # Configuration
     ({"python", "go", "php", "ruby", "c", "cpp", "shell"}, r"chmod\w*\s*\(?[^;\n]*\b0?o?(777|666)\b|umask\s*\(\s*0+\s*\)|os\.(OpenFile|WriteFile|Mkdir\w*)\s*\([^\n]*0o?(777|666)", None, None, ["CWE-732", "CWE-276"], "world-writable permissions"),
     ({"python", "javascript", "java", "php", "csharp", "go", "ruby"}, r"(?i)Access-Control-Allow-Origin[\"']?\s*[,:=]\s*[\"']?\s*\*|AllowAnyOrigin|csrf_exempt|csrf\s*\(\s*\)\s*\.\s*disable|CSRFProtect\s*=\s*False|skip_before_action\s+:verify_auth", None, None, ["CWE-942", "CWE-352"], "cross-origin/CSRF protection weakened"),
     ({"java", "javascript", "csharp", "go", "python"}, r"(?i)(setSecure|setHttpOnly)\s*\(\s*false|\b(httpOnly|secure)\s*[:=]\s*false", None, None, ["CWE-614", "CWE-1004"], "cookie without Secure/HttpOnly"),
@@ -222,11 +222,11 @@ CONTEXT = [
 _CONTEXT = [(ls, re.compile(rx), re.compile(near) if near else None, re.compile(no) if no else None, c, d)
             for ls, rx, near, no, c, d in CONTEXT]
 
-# ---------------------------------------------------------------- HTML metni üreten kod
+# ---------------------------------------------------------------- Code that builds HTML text
 _TAG = (r"</?(h[1-6]|p|div|span|a|t[dhr]|table|li|[uo]l|b|i|em|strong|input|img|script|style|body|html|head|title|form|button|"
         r"option|select|textarea|label|section|article|header|footer|nav|br|hr|pre|code|svg|iframe|small|blockquote)\b")
 HTML_TAG = re.compile("(?i)" + _TAG)
-# Metne gömülen ifadeler: ${x}, #{x}, {x} (f-string / $"") ve + x + / . $x . birleştirmesi
+# Expressions embedded in text: ${x}, #{x}, {x} (f-string / $"") and + x + / . $x . concatenation
 _INTERP = {
     "javascript": r"\$\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}?", "ruby": r"#\{([^{}]+)\}", "python": r"\{([^{}]+)\}",
     "csharp": r"\{([^{}]+)\}", "php": r"\{?(\$\w+(?:->\w+|\[[^\]]*\])*)",
@@ -237,21 +237,21 @@ _JOIN = {l: re.compile(r"[\"'`]\s*" + op + r"\s*([^\"'`;]+)|([\w$.\[\]()>-]+)\s*
                        ("php", r"\."))}
 _FORMAT = {"python": re.compile(r"[\"']\s*%\s*(.+)|\.format\s*\((.+)"), "go": re.compile(r"printf\s*\((.+)"),
            "java": re.compile(r"\.format(?:ted)?\s*\((.+)"), "php": re.compile(r"printf\s*\((.+)")}
-# Kaçış uygulayan ya da yalnızca sayı/sabit üreten ifade
+# Expression that applies escaping or yields only a number/constant
 HTML_SAFE = re.compile(r"(?i)\w*(escape|encode|sanitiz|purif|clean|htmlspecialchars|htmlentities|striptags|strip_tags|\besc_?)\w*\s*[(.]|"
                        r"^\s*\(?\s*(h|e|esc|Number|parseInt|parseFloat|intval|int|len|count|str\(len)\s*\(|\.(length|size|toFixed\([^)]*\))\s*$")
 SAFE_CALL = re.compile(r"(?i)[\w.]*(escape|encode|sanitiz|purify|htmlspecialchars|htmlentities|strip_?tags)\w*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)")
 AUTO_ESCAPED = re.compile(r"\b(html|svg|safeHtml|htl)`|html/template|render_template\s*\(")
 
 
-# Veritabanından okunan kayıt: daha önce bir kullanıcı yazmış olabilir (depolanan XSS)
+# Record read from the database: a user may have written it earlier (stored XSS)
 DB_ROW = re.compile(r"(?i)fetch_?(assoc|array|object|row|all|one|many|column)?\s*\(|->fetch\w*\s*\(|\.(getString|fetchone|fetchall|findAll|findMany|"
                     r"toArray|objects\.(all|filter|get))\s*\(|\bget_results?\s*\(")
 PLAIN_FIELD = re.compile(r"(?i)(\[\s*[\"']?|->|\.)(id|\w+_id|count|total|adet|sayi|puan|kredi|price|fiyat|tarih|date|created_at)[\"']?\s*\]?\s*$")
 
 
 def _html_hits(nums, body, lang, level):
-    """[(satır, düzey)] ; HTML metninin içine kaçışsız yazılan değişkenler."""
+    """[(line, level)] ; variables written into HTML text without escaping."""
     text = "\n".join(body[n] for n in nums)
     if lang not in _INTERP and lang not in _JOIN or not HTML_TAG.search(text) or AUTO_ESCAPED.search(text):
         return []
@@ -304,7 +304,7 @@ CWE_GUARD = {"CWE-611": "xxe", "CWE-1321": "proto", "CWE-78": "cmd", "CWE-502": 
 
 
 def strip_comments(code, lang):
-    """Yorumları boşaltır, satır sayısını korur. Yoruma yazılmış 'koruma' sözcükleri sayılmasın diye."""
+    """Blanks out comments but keeps the line count, so 'protection' words written in comments do not count."""
     hash_c = lang in ("python", "ruby", "shell", "php")
     slash_c = lang not in ("python", "ruby", "shell")
     out, quote, block, i = [], None, False, 0
@@ -355,7 +355,7 @@ IMPORT = re.compile(r"^\s*(import|using|use|package)\s+[\w.*{}, \\:]+(\s+as\s+\w
 
 
 def constant_call(text):
-    """Çağrının bütün argümanları sabitse (exec.Command("ls", "-la")) kullanıcı verisi yoktur."""
+    """If all arguments of the call are constants (exec.Command("ls", "-la")) there is no user data."""
     return bool(CONST_ARGS.match(text))
 
 
@@ -384,7 +384,7 @@ def _param_names(header, lang):
 
 
 def _blocks(code, lang):
-    """[(başlangıç_satırı, [satırlar], başlık)] ; fonksiyonlar ve dışarıda kalan kod."""
+    """[(start_line, [lines], header)] ; functions and the code left outside them."""
     lines = code.splitlines()
     us = units.split_units(code, lang)
     if not us:
@@ -405,7 +405,7 @@ WRITES = re.compile(r"(file_put_contents|(writeFile|appendFile)(Sync)?|(os|iouti
 
 
 def _first_arg(call):
-    """f(a, b) -> 'f(a' ; iç içe parantez ve tırnaklar atlanır."""
+    """f(a, b) -> 'f(a' ; skips nested parentheses and quotes."""
     depth, quote = 0, None
     for i, ch in enumerate(call):
         if quote:
@@ -422,7 +422,7 @@ def _first_arg(call):
 
 
 def scan(code, lang):
-    """[{"line", "code", "cwes", "desc", "flow"}] ; ayrıca susturulacak (satır, aile) kümesi."""
+    """[{"line", "code", "cwes", "desc", "flow"}] ; also the set of (line, family) pairs to silence."""
     raw = code.splitlines()
     clean = strip_comments(code, lang).split("\n")
     clean += [""] * (len(raw) - len(clean))
@@ -439,13 +439,13 @@ def scan(code, lang):
         text = "\n".join(body.values())
         tainted, params = set(), _param_names(strip_comments(head, lang), lang) if head else set()
         if re.search(r"@(RequestParam|PathVariable|RequestBody|QueryParam|FormParam)|\[From(Query|Body|Route)|web::(Query|Path|Json|Form)|@\w+\.(route|get|post|put|delete)\s*\(.*[<{]", head):
-            tainted |= params  # çerçeve bu parametreleri istekten doldurur
+            tainted |= params  # the framework fills these parameters from the request
 
-        if lang == "python" and not head and HTML_TAG.search(text):  # ayrı birim sayılmayan kısa fonksiyonlar
+        if lang == "python" and not head and HTML_TAG.search(text):  # short functions that are not a separate unit
             for n in nums:
                 if re.match(r"\s*(async\s+)?def\s", body[n]):
                     params |= _param_names(body[n], lang)
-        if lang == "javascript":  # nesne içindeki ve ok (=>) fonksiyonlarının parametreleri
+        if lang == "javascript":  # parameters of functions inside objects and of arrow (=>) functions
             for n in nums:
                 if re.search(r"\bfunction\b|=>", body[n]) and HTML_TAG.search(text):
                     m = re.search(r"(?:function\s*\w*\s*|=\s*(?:async\s*)?)(\([^()]*\))|(\([^()]*\)|\b\w+)\s*=>", body[n])
@@ -458,7 +458,7 @@ def scan(code, lang):
                 return 2
             return 1 if _uses(t, params) else 0
 
-        for _ in range(2):  # iki geçiş: döngü ve sonradan atanan değişkenler
+        for _ in range(2):  # two passes: loops and variables assigned later
             for n in nums:
                 l = body[n]
                 pairs = []
@@ -498,12 +498,12 @@ def scan(code, lang):
                 if not m:
                     continue
                 arg = l[m.start():]
-                for k in nums[idx + 1:idx + 4]:  # sonraki satırlara taşan çağrı
+                for k in nums[idx + 1:idx + 4]:  # a call that continues on the next lines
                     if arg.count("(") <= arg.count(")"):
                         break
                     arg += " " + body[k]
                 if fam == "path" and WRITES.match(arg):
-                    arg = _first_arg(arg)  # ikinci argüman dosya adı değil, içeriktir
+                    arg = _first_arg(arg)  # the second argument is the content, not the file name
                 lv = level(arg)
                 if lv == 2 and not guarded(fam):
                     add(n, cwes, FLOW_DESC[fam], True)
@@ -522,9 +522,9 @@ def scan(code, lang):
     return hits
 
 
-# ---------------------------------------------------------------- Kesin korumalar
-# Modelin "açık" iddiasını, koddaki koruma tartışmasızsa eler. Yalnızca bütün tehlikeli çağrıları
-# kapsayan, biçimi belli korumalar sayılır; şüphe varsa None döner ve karar modele kalır.
+# ---------------------------------------------------------------- Definite protections
+# Drops the model's claim if the protection in the code is indisputable. Only protections with a known
+# form that cover all dangerous calls count; in doubt it returns None and the model decides.
 _EXIT = re.compile(r"\b(throw|return|raise|abort|exit|die|panic|continue|reject|next)\b")
 _CONTAIN = re.compile(
     r"!\s*(\w+)(?:\.getCanonicalPath\(\)|\.toString\(\))?\.(?:startsWith|StartsWith)\s*\([^)]*(?:\bsep\b|separator\w*|SeparatorChar|['\"][/\\\\]+['\"])"
@@ -540,7 +540,7 @@ _UNSAFE_DESER = re.compile(r"(?i)pickle|marshal|yaml|unserialize|ObjectInputStre
 
 
 def proven_safe(cwe, code_lines, lang):
-    """code_lines: [(satır, metin)] ; koruma kesinse kısa açıklaması, değilse None."""
+    """code_lines: [(line, text)] ; a short description if the protection is certain, otherwise None."""
     body = strip_comments("\n".join(l for _, l in code_lines), lang).split("\n")
     text = "\n".join(body)
     if cwe in ("CWE-22", "CWE-23", "CWE-36", "CWE-73"):
@@ -569,7 +569,7 @@ def proven_safe(cwe, code_lines, lang):
         if re.search(r"\bjson\.loads?\s*\(|JSON\.parse\s*\(|json_decode\s*\(", text) and not _UNSAFE_DESER.search(text):
             return "only JSON is parsed; JSON cannot create arbitrary objects"
     elif cwe == "CWE-434":
-        # Yalnızca dosyayı dışarı veren (indirme) kod: yazma, yükleme ya da uzantı işi yoksa
+        # Only code that serves files (download): no writing, uploading or extension handling
         if re.search(r"\b(readfile|fpassthru|send_file|sendFile|ServeFile|TransmitFile|PhysicalFile|FileInputStream)\s*\(", text) and not re.search(
                 r"(?i)upload|multipart|_FILES|\bfiles?\b\s*(\[|\.save|\.mv)|transferTo|IFormFile|HttpPostedFile|formidable|multer|getPart|"
                 r"write|\bput\w*\s*\(|save|copy|move|rename|OutputStream|\bext\w*|mime|allowed", text):
@@ -600,7 +600,7 @@ def proven_safe(cwe, code_lines, lang):
 
 
 def _constant_php_sql(body):
-    """Bütün sorgular doğrudan sabit metinle mi hazırlanıyor? Tek bir belirsizlikte False."""
+    """Are all queries prepared directly from constant text? False on any uncertainty."""
     text = "\n".join(body)
     calls = re.findall(r"(?:mysqli_(?:query|prepare|multi_query|real_query|execute_query)\s*\(\s*\$[\w>-]+\s*,|"
                        r"->\s*(?:query|prepare|exec|multi_query|raw|select|whereRaw)\s*\()\s*([^\n]*)", text)
@@ -614,7 +614,7 @@ def _bounded_memory(body, text):
     if re.search(r"\b(mem(cpy|move)|str\w*cpy|str\w*cat|gets|\w*scanf|v?sprintf|read|recv|fread|alloca)\s*\(", text):
         return None
     index = re.findall(r"\b\w+\s*\[\s*([^\]]+?)\s*\]", text)
-    # a) Tek döngü, iki üst sınır: hem hedef kapasitesi hem kaynak uzunluğu
+    # a) One loop, two upper bounds: both the destination capacity and the source length
     loops = re.findall(r"\bfor\s*\(([^;]*);([^;]*);", text)
     if len(loops) == 1 and index and not re.search(r"\bwhile\b|\*\s*\(|\+\+\s*\)?\s*=|\*\w+\+\+", text):
         m = re.fullmatch(r"\s*(\w+)\s*<\s*(\w+)\s*&&\s*(\w+)\s*<\s*(\w+)\s*", loops[0][1])
@@ -629,7 +629,7 @@ def _bounded_memory(body, text):
                     break
             if "{" in body[head] and not any("[" in l for l in body[end:]):
                 return f"every index is bounded by both limits: {body[head].strip()}"
-    # b) memset, ayrılan bloğun boyutuyla aynı
+    # b) memset with the same size as the allocated block
     sets = re.findall(r"\bmemset\s*\(\s*(\w+)\s*,[^,]+,\s*([^;]+)\)\s*;", text)
     if sets and not index and not re.search(r"\*\s*\(\s*\w+\s*\+", text) and all(
             re.search(r"\b" + p + r"\s*=\s*(?:\([^)]*\)\s*)?malloc\s*\(\s*" + re.escape(sz.strip()) + r"\s*\)\s*;", text) for p, sz in sets):
@@ -638,7 +638,7 @@ def _bounded_memory(body, text):
 
 
 def silenced(code, lang):
-    """sinks.py'nin satır kurallarından, fonksiyonunda belirgin koruma olanlar: {(satır, CWE)}."""
+    """Hits from the line rules of sinks.py whose function has a clear protection: {(line, CWE)}."""
     clean = strip_comments(code, lang).split("\n")
     out = set()
     for nums, _ in _blocks(code, lang):

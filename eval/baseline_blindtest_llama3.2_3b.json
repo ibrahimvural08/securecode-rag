@@ -17,11 +17,11 @@
       "fp": 2,
       "found_ids": [],
       "missed": [
-        "B1 Heartbleed tipi: payload uzunluğu gerçek kayıt uzunluğuyla karşılaştırılmıyor (bellek sızıntısı) (satır [19, 31])"
+        "B1 Heartbleed type: payload length is not compared with the real record length (memory disclosure) (line [19, 31])"
       ],
       "false_positives": [
-        "CWE-415 satır [35]: Double Free",
-        "CWE-680 satır [25]: Heap Overflow"
+        "CWE-415 line [35]: Double Free",
+        "CWE-680 line [25]: Heap Overflow"
       ]
     },
     "session_cache.c": {
@@ -42,7 +42,7 @@
       "fp": 0,
       "found_ids": [],
       "missed": [
-        "B3 Log4Shell tipi: User-Agent içindeki ${jndi:...} ile JNDI lookup (satır [18, 34])"
+        "B3 Log4Shell type: JNDI lookup via ${jndi:...} in the User-Agent (line [18, 34])"
       ],
       "false_positives": []
     },
@@ -64,7 +64,7 @@
       "fp": 0,
       "found_ids": [],
       "missed": [
-        "B5 zip slip: arşivdeki ../ içeren dosya adları (satır [14, 16])"
+        "B5 zip slip: file names containing ../ in the archive (line [14, 16])"
       ],
       "false_positives": []
     },
@@ -75,7 +75,7 @@
       "fp": 0,
       "found_ids": [],
       "missed": [
-        "B6 SSRF: kullanıcı URL'sine sunucudan istek (satır [11, 13])"
+        "B6 SSRF: the server sends a request to a user-supplied URL (line [11, 13])"
       ],
       "false_positives": []
     },
@@ -86,10 +86,10 @@
       "fp": 1,
       "found_ids": [],
       "missed": [
-        "B7 JWT imzası doğrulanmıyor (jwt.decode), rol token'dan alınıyor (satır [8, 12])"
+        "B7 JWT signature is not verified (jwt.decode), the role is taken from the token (line [8, 12])"
       ],
       "false_positives": [
-        "CWE-639 satır [17]: Missing Authorization"
+        "CWE-639 line [17]: Missing Authorization"
       ]
     },
     "settings_merge.js": {
@@ -99,7 +99,7 @@
       "fp": 0,
       "found_ids": [],
       "missed": [
-        "B8 prototype pollution: __proto__ anahtarı engellenmiyor (satır [5, 8, 10, 18])"
+        "B8 prototype pollution: the __proto__ key is not blocked (line [5, 8, 10, 18])"
       ],
       "false_positives": []
     },
@@ -110,8 +110,8 @@
       "fp": 0,
       "found_ids": [],
       "missed": [
-        "B9 race condition: bakiye kontrolü ve düşüm atomik değil (satır [12, 14])",
-        "B10 negatif tutar kabul ediliyor (ters transfer) (satır [11, 12, 14])"
+        "B9 race condition: balance check and deduction are not atomic (line [12, 14])",
+        "B10 negative amount is accepted (reverse transfer) (line [11, 12, 14])"
       ],
       "false_positives": []
     },
@@ -133,8 +133,8 @@
       "fp": 0,
       "found_ids": [],
       "missed": [
-        "B12 tahmin edilebilir sıfırlama token'ı (mt_srand(time())) (satır [6, 7])",
-        "B13 token gevşek == ile karşılaştırılıyor (type juggling) (satır [17])"
+        "B12 predictable reset token (mt_srand(time())) (line [6, 7])",
+        "B13 token is compared with loose == (type juggling) (line [17])"
       ],
       "false_positives": []
     },
@@ -145,10 +145,10 @@
       "fp": 1,
       "found_ids": [],
       "missed": [
-        "B14 IDOR: fatura sahibi kontrol edilmiyor (satır [23, 26])"
+        "B14 IDOR: the invoice owner is not checked (line [23, 26])"
       ],
       "false_positives": [
-        "CWE-89 satır [27]: Improper Neutralization of Special Elements used in an SQL Command"
+        "CWE-89 line [27]: Improper Neutralization of Special Elements used in an SQL Command"
       ]
     },
     "safe_users_api.js": {
@@ -159,7 +159,7 @@
       "found_ids": [],
       "missed": [],
       "false_positives": [
-        "CWE-639 satır [12]: Missing Authorization"
+        "CWE-639 line [12]: Missing Authorization"
       ]
     },
     "safe_tlv_parser.c": {
@@ -170,7 +170,7 @@
       "found_ids": [],
       "missed": [],
       "false_positives": [
-        "CWE-787 satır [19, 23]: Buffer Copy without Checking Size of Input"
+        "CWE-787 line [19, 23]: Buffer Copy without Checking Size of Input"
       ]
     }
   }
