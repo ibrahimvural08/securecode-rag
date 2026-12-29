@@ -3,7 +3,7 @@
   "mode": "function",
   "model": "llama3.1:8b",
   "embed_model": "nomic-embed-text",
-  "date": "2026-12-29T17:20:59",
+  "date": "2026-12-27T14:22:15",
   "expected": 14,
   "tp": 12,
   "fn": 2,
